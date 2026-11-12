@@ -2,12 +2,15 @@
 """Build opt-in NetBSD profile binaries; never installs setuid files or policy."""
 import argparse,hashlib,os,shutil,subprocess,sys
 from pathlib import Path
+from build_storage import add_arguments, require_capacity
 ROOT=Path(__file__).resolve().parents[1]
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output-dir',type=Path,required=True);p.add_argument('--target-dir',type=Path,required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output-dir',type=Path,required=True);p.add_argument('--target-dir',type=Path,required=True);add_arguments(p);a=p.parse_args()
     assert sys.platform.startswith('netbsd'),'native NetBSD only'
-    out=a.output_dir.resolve();target=a.target_dir.resolve();out.mkdir(parents=True,exist_ok=True)
+    out=a.output_dir.resolve();target=a.target_dir.resolve()
+    require_capacity(ROOT,[out,target],a)
+    out.mkdir(parents=True,exist_ok=True)
     cc=os.environ.get('CC','cc')
     flags=['-std=c11','-O2','-Wall','-Wextra','-Werror','-fstack-protector-strong','-D_FORTIFY_SOURCE=2','-fPIE']
     source=ROOT/'native/faction-isolation/startup.c';obj=out/'service_startup.o'
