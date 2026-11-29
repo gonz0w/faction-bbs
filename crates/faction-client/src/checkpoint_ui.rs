@@ -57,6 +57,13 @@ mod foreground;
 #[path = "checkpoint_ui_foreground_tests.rs"]
 mod foreground_tests;
 
+#[cfg(feature = "network-mail")]
+#[path = "checkpoint_ui_fresh.rs"]
+mod fresh;
+#[cfg(all(test, feature = "network-mail"))]
+#[path = "checkpoint_ui_fresh_tests.rs"]
+mod fresh_tests;
+
 // A borrowed, foreground-only capability. Offline views never receive one.
 struct HomeExchange<'a> {
     #[cfg(feature = "network-mail")]
@@ -1570,6 +1577,13 @@ impl Screen<'_> {
         }
     }
     fn online_menu(&mut self, v: &CheckpointVault) -> io::Result<u8> {
+        self.online_menu_for_visit(v, None)
+    }
+    fn online_menu_for_visit(
+        &mut self,
+        v: &CheckpointVault,
+        fresh: Option<bool>,
+    ) -> io::Result<u8> {
         let state = v.inspection()?;
         self.clear()?;
         self.print("[LOCAL / MANUAL ONLINE] Encrypted home mail\r\n")?;
@@ -1593,11 +1607,14 @@ impl Screen<'_> {
         })?;
         self.print("[W] Write multiline message\r\n")?;
         self.print("[P] Public identity       [V] Verify peer\r\n[H] History               [O] Pending operation IDs\r\n[T] Retire ciphertext     [R] Revoke peer locally\r\n[F] Fresh device          [B] History-only backup\r\n[S] Reset local secrets   [D] Legacy local drafts\r\n[L] Lock and exit\r\n")?;
+        if let Some(supported) = fresh {
+            self.print(if supported {"[Z] Start fresh checks (experimental)\r\n"}else{"Fresh checks unavailable: this board\r\ndoes not support negotiated notices.\r\nManual mail remains available.\r\n"})?;
+        }
         let mut decoder = Decoder::new();
         loop {
             if let Some(Key::Hotkey(key)) = decoder.feed(self.byte()?, Instant::now()) {
                 let key = key.to_ascii_uppercase();
-                if b"IUKCNPVHOTRFBSDLGAEMW".contains(&key) {
+                if b"IUKCNPVHOTRFBSDLGAEMW".contains(&key) || (key == b'Z' && fresh == Some(true)) {
                     return Ok(key);
                 }
             }
@@ -1899,6 +1916,32 @@ pub fn run_online_with_status_and_provider(
     unicode: bool,
     provider_profile: Option<&Path>,
 ) -> io::Result<Option<ReadSummary>> {
+    run_online_visit(path, config, unicode, provider_profile, None).map(|result| result.summary)
+}
+#[cfg(feature = "network-mail")]
+pub(super) struct VisitResult {
+    pub summary: Option<ReadSummary>,
+    pub start: Option<faction_client::mail_watch::StartRequest>,
+}
+/// Available only to the trusted local main-menu handoff caller.
+#[cfg(feature = "network-mail")]
+pub(super) fn run_online_for_visit(
+    path: &Path,
+    config: &Path,
+    unicode: bool,
+    provider_profile: Option<&Path>,
+    supported: bool,
+) -> io::Result<VisitResult> {
+    run_online_visit(path, config, unicode, provider_profile, Some(supported))
+}
+#[cfg(feature = "network-mail")]
+fn run_online_visit(
+    path: &Path,
+    config: &Path,
+    unicode: bool,
+    provider_profile: Option<&Path>,
+    fresh: Option<bool>,
+) -> io::Result<VisitResult> {
     if !path.is_absolute() || !config.is_absolute() {
         return Err(invalid());
     }
@@ -1926,9 +1969,35 @@ pub fn run_online_with_status_and_provider(
             return Err(invalid());
         }
         loop {
-            let key = s.online_menu(&vault)?;
+            let key = if fresh.is_some() {
+                s.online_menu_for_visit(&vault, fresh)?
+            } else {
+                s.online_menu(&vault)?
+            };
             if key == b'L' {
                 break;
+            }
+            if key == b'Z' && fresh == Some(true) {
+                match s.fresh_request(&vault, &settings, path, config) {
+                    Ok(Some(start)) => {
+                        return Ok(VisitResult {
+                            summary: Some(vault.read_summary()?),
+                            start: Some(start),
+                        });
+                    }
+                    Ok(None) => (),
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+                        ) =>
+                    {
+                        s.print("Fresh setup canceled or expired; no worker started.\r\n")?;
+                        s.pause()?;
+                    }
+                    Err(error) => return Err(error),
+                }
+                continue;
             }
             s.online_action(
                 &mut vault,
@@ -1940,7 +2009,10 @@ pub fn run_online_with_status_and_provider(
                 None,
             )?;
         }
-        Ok(Some(vault.read_summary()?))
+        Ok(VisitResult {
+            summary: Some(vault.read_summary()?),
+            start: None,
+        })
     })();
     let _ = terminal.print(&"\r\n".repeat(32));
     if result.is_err() {

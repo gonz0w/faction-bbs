@@ -297,14 +297,25 @@ impl Keys {
     }
     /// Forward bytes plus a local-boards request. Trailing typeahead is discarded.
     pub fn feed(&mut self, bytes: &[u8], now: Instant) -> (Vec<u8>, bool) {
+        let (forward, boards, _) = self.feed_with_stop(bytes, now, false);
+        (forward, boards)
+    }
+    pub fn feed_with_stop(
+        &mut self,
+        bytes: &[u8],
+        now: Instant,
+        alive: bool,
+    ) -> (Vec<u8>, bool, bool) {
         let mut forward = Vec::new();
+        let mut stop = false;
         if let Some(b) = self.expired(now) {
             forward.push(b);
         }
         for &b in bytes {
             if self.pending.take().is_some() {
                 match b {
-                    b'b' | b'B' => return (forward, true),
+                    b'b' | b'B' => return (forward, true, stop),
+                    b'n' | b'N' if alive => stop = true,
                     29 => forward.push(29),
                     _ => forward.extend([29, b]),
                 }
@@ -314,12 +325,42 @@ impl Keys {
                 forward.push(b);
             }
         }
-        (forward, false)
+        (forward, false, stop)
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_stop_chord_is_silent_only_while_worker_alive_and_preserves_other_keys() {
+        let now = Instant::now();
+        let mut keys = Keys::default();
+        assert_eq!(
+            keys.feed_with_stop(b"game\x1dNtail", now, false),
+            (b"game\x1dNtail".to_vec(), false, false)
+        );
+        assert_eq!(
+            keys.feed_with_stop(b"game\x1dntail", now, true),
+            (b"gametail".to_vec(), false, true)
+        );
+        assert_eq!(
+            keys.feed_with_stop(b"\x1d\x1d\x1dX", now, true),
+            (b"\x1d\x1dX".to_vec(), false, false)
+        );
+        assert_eq!(
+            keys.feed_with_stop(b"x\x1dBdiscard", now, true),
+            (b"x".to_vec(), true, false)
+        );
+        assert_eq!(
+            keys.feed_with_stop(b"\x1d", now, true),
+            (vec![], false, false)
+        );
+        assert_eq!(keys.expired(now + Duration::from_secs(1)), Some(29));
+        assert_eq!(
+            keys.feed_with_stop(b"N", now + Duration::from_secs(1), true),
+            (b"N".to_vec(), false, false)
+        );
+    }
     const ONE: &str =
         "version=1\n[[boards]]\nid='radio'\nlabel='Night Radio'\nprofile='/private/radio.toml'\n";
     const HOME: &str = "home_mail={store='/private/checkpoint',config='/private/home.toml'}\n";

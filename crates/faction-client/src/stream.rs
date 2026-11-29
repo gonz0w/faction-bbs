@@ -6,6 +6,7 @@ pub enum Event {
     Text(Vec<u8>),
     Frame(Vec<String>),
     Mail(faction_terminal::home_mail::Frame),
+    Notice(faction_terminal::notice::Frame),
 }
 #[derive(Default)]
 enum State {
@@ -22,6 +23,7 @@ pub struct Filter {
     state: State,
     utf8: Vec<u8>,
     pub graphics: faction_terminal::graphics::Gate,
+    pub notices_enabled: bool,
 }
 impl Filter {
     pub fn control_pending(&self) -> bool {
@@ -119,6 +121,21 @@ impl Filter {
                                 out.push(Event::Text(std::mem::take(&mut text)));
                             }
                             out.push(Event::Mail(frame));
+                        } else if self.notices_enabled && v.starts_with(b"7770;FACTION-NOTICE") {
+                            if b != 7 || esc {
+                                return Err(invalid());
+                            }
+                            let payload = v
+                                .strip_prefix(faction_terminal::notice::PREFIX.as_bytes())
+                                .ok_or_else(invalid)?;
+                            let frame = faction_terminal::notice::parse_frame(
+                                std::str::from_utf8(payload).map_err(|_| invalid())?,
+                            )
+                            .map_err(|_| invalid())?;
+                            if !text.is_empty() {
+                                out.push(Event::Text(std::mem::take(&mut text)));
+                            }
+                            out.push(Event::Notice(frame));
                         }
                     } else if v.len() < 5520 {
                         if esc {
@@ -182,6 +199,46 @@ impl Filter {
 mod tests {
     use super::*;
     #[test]
+    fn enabled_notice_frames_are_ordered_fragmented_bel_only_and_version_strict() {
+        let mut filter = Filter {
+            notices_enabled: true,
+            ..Filter::default()
+        };
+        let input = b"before\x1b]7770;FACTION-NOTICE1;cap\x07after";
+        let mut events = Vec::new();
+        for byte in input {
+            events.extend(filter.feed(&[*byte]).unwrap());
+        }
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        let mut notice = false;
+        for event in events {
+            match event {
+                Event::Text(text) if !notice => before.extend(text),
+                Event::Text(text) => after.extend(text),
+                Event::Notice(faction_terminal::notice::Frame::Capability) => {
+                    assert!(!notice);
+                    notice = true;
+                }
+                _ => panic!("unexpected control"),
+            }
+        }
+        assert_eq!(before, b"before");
+        assert_eq!(after, b"after");
+        assert!(notice);
+        for input in [
+            "\x1b]7770;FACTION-NOTICE1;cap\x1b\\",
+            "\x1b]7770;FACTION-NOTICE2;cap\x07",
+            "\x1b]7770;FACTION-NOTICE1;slot;bad;1\x07",
+        ] {
+            let mut filter = Filter {
+                notices_enabled: true,
+                ..Filter::default()
+            };
+            assert!(filter.feed(input.as_bytes()).is_err());
+        }
+    }
+    #[test]
     fn modern_text_and_rgb_survive_but_probes_sync_and_graphics_stay_filtered() {
         let mut filter = Filter::default();
         let mut text = Vec::new();
@@ -190,7 +247,9 @@ mod tests {
             for e in filter.feed(&[b]).unwrap() {
                 match e {
                     Event::Text(t) => text.extend(t),
-                    Event::Frame(_) | Event::Mail(_) => panic!("unexpected local action"),
+                    Event::Frame(_) | Event::Mail(_) | Event::Notice(_) => {
+                        panic!("unexpected local action")
+                    }
                 }
             }
         }
@@ -211,7 +270,7 @@ mod tests {
                 match e {
                     Event::Text(t) => text.extend(t),
                     Event::Frame(f) => frames.push(f),
-                    Event::Mail(_) => panic!("unexpected mail action"),
+                    Event::Mail(_) | Event::Notice(_) => panic!("unexpected mail action"),
                 }
             }
         }

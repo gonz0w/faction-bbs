@@ -70,6 +70,98 @@ pub struct Remote {
     pub mail_frames: Vec<faction_terminal::home_mail::Frame>,
     pub output: Vec<u8>,
     pub recent: Recent,
+    notices: Notices,
+    deferred_notices: Vec<Event>,
+}
+/// Only these fixed inert strings can be substituted into an untrusted slot.
+#[derive(Clone, Copy, Default)]
+pub enum LocalNotice {
+    #[default]
+    Unknown,
+    #[cfg(any(feature = "network-mail", test))]
+    NewlyRetained,
+    #[cfg(any(feature = "network-mail", test))]
+    Stale,
+    #[cfg(any(feature = "network-mail", test))]
+    Error,
+    #[cfg(any(feature = "network-mail", test))]
+    Stopping,
+}
+impl LocalNotice {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Unknown => "LOCAL MAIL: unread unknown.",
+            #[cfg(any(feature = "network-mail", test))]
+            Self::NewlyRetained => "LOCAL MAIL: newly retained here.",
+            #[cfg(any(feature = "network-mail", test))]
+            Self::Stale => "LOCAL MAIL: last check is stale.",
+            #[cfg(any(feature = "network-mail", test))]
+            Self::Error => "LOCAL MAIL: check incomplete/error.",
+            #[cfg(any(feature = "network-mail", test))]
+            Self::Stopping => "LOCAL MAIL: stopping; lock unconfirmed.",
+        }
+    }
+}
+#[derive(Clone, Default)]
+struct Notices {
+    enabled: bool,
+    capability: bool,
+    offered: bool,
+    expected: Option<String>,
+    bound: Option<(String, u32)>,
+    awaiting_return: bool,
+    status: LocalNotice,
+}
+impl Notices {
+    fn validate(&mut self, event: &Event) -> io::Result<()> {
+        use faction_terminal::{home_mail::Frame as Mail, notice::Frame};
+        match event {
+            Event::Notice(Frame::Capability) => {
+                if !self.enabled || self.capability || self.expected.is_some() {
+                    return Err(invalid());
+                }
+                self.capability = true;
+            }
+            Event::Mail(Mail::Offer) => {
+                if self.expected.is_some() {
+                    return Err(invalid());
+                }
+                self.offered = self.enabled && self.capability;
+                self.capability = false;
+                self.bound = None;
+            }
+            Event::Notice(Frame::Bound(n)) => {
+                if self.expected.as_ref() != Some(n) || self.bound.is_some() {
+                    return Err(invalid());
+                }
+                self.bound = Some((n.clone(), 0));
+                self.awaiting_return = true;
+            }
+            Event::Mail(Mail::Returned(n)) if self.expected.is_some() => {
+                if self.expected.as_ref() != Some(n) || !self.awaiting_return {
+                    return Err(invalid());
+                }
+                self.expected = None;
+                self.awaiting_return = false;
+                self.offered = false;
+            }
+            Event::Notice(Frame::Slot(n, sequence)) => {
+                if self.expected.is_some() || self.awaiting_return {
+                    return Err(invalid());
+                }
+                let (token, previous) = self.bound.as_mut().ok_or_else(invalid)?;
+                if token != n || previous.checked_add(1) != Some(*sequence) {
+                    return Err(invalid());
+                }
+                *previous = *sequence;
+                self.capability = false;
+            }
+            _ => {
+                self.capability = false;
+            }
+        }
+        Ok(())
+    }
 }
 impl Drop for Remote {
     fn drop(&mut self) {
@@ -78,6 +170,24 @@ impl Drop for Remote {
     }
 }
 impl Remote {
+    #[cfg(all(test, feature = "network-mail"))]
+    pub(super) fn owned_child(child: Child, pty: File) -> Self {
+        Self {
+            child,
+            pty,
+            filter: Filter::default(),
+            nonce: String::new(),
+            sequence: 0,
+            namespace: String::new(),
+            native: false,
+            frames: Vec::new(),
+            mail_frames: Vec::new(),
+            output: Vec::new(),
+            recent: Recent::default(),
+            notices: Notices::default(),
+            deferred_notices: Vec::new(),
+        }
+    }
     pub fn start(p: &Profile, rows: u16, cols: u16, compact: bool) -> io::Result<Self> {
         let (master, slave) = faction_client_pty::open(rows, cols)?;
         let mut t = termios::tcgetattr(&slave)?;
@@ -115,10 +225,22 @@ impl Remote {
             mail_frames: Vec::new(),
             output: Vec::new(),
             recent: Recent::default(),
+            notices: Notices::default(),
+            deferred_notices: Vec::new(),
         })
     }
     pub fn send(&mut self, b: &[u8]) -> io::Result<()> {
         write_all(&mut self.pty, b, Instant::now() + Duration::from_secs(3))
+    }
+    pub fn enable_notices(&mut self) {
+        self.notices.enabled = true;
+        self.filter.notices_enabled = true;
+    }
+    pub fn notice_supported(&self) -> bool {
+        self.notices.enabled && self.notices.offered
+    }
+    pub fn set_notice_status(&mut self, status: LocalNotice) {
+        self.notices.status = status;
     }
     pub fn pump(&mut self) -> io::Result<()> {
         let mut b = [0; 4096];
@@ -133,11 +255,19 @@ impl Remote {
     fn accept(&mut self, bytes: &[u8]) -> io::Result<()> {
         // Parse the entire read before applying any event: malformed trailing
         // controls cannot be hidden by an otherwise valid acknowledgement.
-        let events = self.filter.feed(bytes)?;
+        let mut events = std::mem::take(&mut self.deferred_notices);
+        events.extend(self.filter.feed(bytes)?);
+        let mut notices = self.notices.clone();
+        for event in &events {
+            notices.validate(event)?;
+        }
         let text_bytes: usize = events
             .iter()
             .map(|event| match event {
                 Event::Text(text) => text.len(),
+                Event::Notice(faction_terminal::notice::Frame::Slot(..)) => {
+                    self.notices.status.text().len()
+                }
                 _ => 0,
             })
             .sum();
@@ -150,6 +280,16 @@ impl Remote {
         {
             return Err(invalid());
         }
+        if self.filter.control_pending()
+            && events.iter().any(|event| matches!(event, Event::Notice(_)))
+        {
+            // A slot cannot escape a later control already started in its read.
+            // Keep the same bounds and handshake deadline; ordinary pumping stays
+            // nonblocking while a conforming peer completes the bounded tail.
+            self.deferred_notices = events;
+            return Ok(());
+        }
+        self.notices = notices;
         for event in events {
             match event {
                 Event::Text(t) => {
@@ -165,6 +305,10 @@ impl Remote {
                     self.output.clear();
                     self.mail_frames.push(frame);
                 }
+                Event::Notice(faction_terminal::notice::Frame::Slot(..)) => self
+                    .output
+                    .extend_from_slice(self.notices.status.text().as_bytes()),
+                Event::Notice(_) => (),
             }
         }
         Ok(())
@@ -182,24 +326,56 @@ impl Remote {
     pub fn reset_mail_boundary(&mut self) {
         self.output.clear();
         self.filter.reset_boundary();
+        self.deferred_notices.clear();
     }
     pub fn mail_exchange(
         &mut self,
         request: &faction_terminal::home_mail::Request,
+    ) -> io::Result<()> {
+        self.mail_exchange_until(request, None)
+    }
+    fn mail_exchange_until(
+        &mut self,
+        request: &faction_terminal::home_mail::Request,
+        deadline: Option<Instant>,
     ) -> io::Result<()> {
         use faction_terminal::home_mail::{self, Frame, Request};
         if self.native || !self.frames.is_empty() || !self.mail_frames.is_empty() {
             return Err(invalid());
         }
         self.reset_mail_boundary();
-        let mut line = home_mail::encode_request(request).map_err(|_| invalid())?;
+        let negotiated = matches!(request, Request::Back(_)) && self.notice_supported();
+        let mut line = if let Request::Back(nonce) = request
+            && negotiated
+        {
+            self.notices.expected = Some(nonce.clone());
+            self.notices.bound = None;
+            faction_terminal::notice::encode_back(nonce).map_err(|_| invalid())?
+        } else {
+            if matches!(request, Request::Back(_)) {
+                self.notices = Notices {
+                    enabled: self.notices.enabled,
+                    status: self.notices.status,
+                    ..Notices::default()
+                };
+            }
+            home_mail::encode_request(request).map_err(|_| invalid())?
+        };
         line.push('\r');
-        self.send(line.as_bytes())?;
+        write_all(
+            &mut self.pty,
+            line.as_bytes(),
+            deadline
+                .unwrap_or_else(|| Instant::now() + Duration::from_secs(3))
+                .min(Instant::now() + Duration::from_secs(3)),
+        )?;
+        // Preserve the ordinary MAIL1 budget: the single five-second receive
+        // deadline starts after the bounded write, never again after Bound.
+        let deadline = deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(5));
         let expected = match request {
             Request::Park(nonce) => Frame::Parked(nonce.clone()),
             Request::Back(nonce) => Frame::Returned(nonce.clone()),
         };
-        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             wait(&self.pty, PollFlags::IN, deadline)?;
             self.pump()?;
@@ -208,6 +384,14 @@ impl Remote {
             }
             if !self.mail_frames.is_empty() {
                 if self.mail_frames.as_slice() != std::slice::from_ref(&expected) {
+                    return Err(invalid());
+                }
+                if negotiated
+                    && (self.notices.expected.is_some()
+                        || self.notices.capability
+                        || self.notices.offered
+                        || self.notices.awaiting_return)
+                {
                     return Err(invalid());
                 }
                 if self.filter.control_pending() {
@@ -304,12 +488,291 @@ mod home_mail_tests {
                 mail_frames: Vec::new(),
                 output: Vec::new(),
                 recent: Recent::default(),
+                notices: Notices::default(),
+                deferred_notices: Vec::new(),
             },
             File::from(slave),
         )
     }
     fn frame(frame: Frame) -> String {
         home_mail::encode_frame(&frame).unwrap()
+    }
+    fn notice(payload: &str) -> String {
+        format!("\x1b]7770;FACTION-NOTICE1;{payload}\x07")
+    }
+    #[test]
+    fn notice_slots_preserve_exact_text_order_and_validate_whole_read_before_applying() {
+        let (mut remote, _slave) = remote();
+        remote.enable_notices();
+        let n = "a".repeat(32);
+        remote
+            .accept(format!("{}{}", notice("cap"), frame(Frame::Offer)).as_bytes())
+            .unwrap();
+        assert!(remote.notice_supported());
+        remote.mail_frames.clear();
+        remote.notices.expected = Some(n.clone());
+        remote
+            .accept(
+                format!(
+                    "{}{}",
+                    notice(&format!("bound;{n}")),
+                    frame(Frame::Returned(n.clone()))
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        remote.mail_frames.clear();
+        remote.set_notice_status(LocalNotice::NewlyRetained);
+        remote
+            .accept(
+                format!(
+                    "before\x1b[s\x1b[1;1H{}\x1b[uafter",
+                    notice(&format!("slot;{n};1"))
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        assert_eq!(
+            remote.output,
+            format!(
+                "before\x1b[s\x1b[1;1H{}\x1b[uafter",
+                LocalNotice::NewlyRetained.text()
+            )
+            .as_bytes()
+        );
+        let before = remote.output.clone();
+        for bad in [
+            format!("slot;{n};1"),
+            format!("slot;{};2", "b".repeat(32)),
+            format!("slot;{n};3"),
+        ] {
+            assert!(
+                remote
+                    .accept(format!("unapplied{}", notice(&bad)).as_bytes())
+                    .is_err()
+            );
+            assert_eq!(remote.output, before);
+        }
+        assert!(
+            remote
+                .accept(
+                    format!(
+                        "unapplied{}{}",
+                        notice(&format!("slot;{n};2")),
+                        notice("bound;x")
+                    )
+                    .as_bytes()
+                )
+                .is_err()
+        );
+        assert_eq!(remote.output, before);
+        assert!(!remote.native);
+        assert!(remote.namespace.is_empty());
+    }
+    #[test]
+    fn default_client_ignores_capability_and_unbound_slot_never_inserts() {
+        let (mut remote, _slave) = remote();
+        remote
+            .accept(format!("before{}after", notice("cap")).as_bytes())
+            .unwrap();
+        assert_eq!(remote.output, b"beforeafter");
+        assert!(!remote.notice_supported());
+        remote.enable_notices();
+        assert!(
+            remote
+                .accept(notice(&format!("slot;{};1", "a".repeat(32))).as_bytes())
+                .is_err()
+        );
+        assert_eq!(remote.output, b"beforeafter");
+    }
+    #[test]
+    fn local_status_changes_are_inert_bounded_and_never_write_before_a_slot() {
+        let (mut remote, _slave) = remote();
+        for status in [
+            LocalNotice::Unknown,
+            LocalNotice::NewlyRetained,
+            LocalNotice::Stale,
+            LocalNotice::Error,
+            LocalNotice::Stopping,
+        ] {
+            assert!(status.text().len() <= 39);
+            assert!(
+                status
+                    .text()
+                    .bytes()
+                    .all(|b| b.is_ascii_graphic() || b == b' ')
+            );
+            remote.set_notice_status(status);
+            assert!(remote.output.is_empty());
+        }
+    }
+    fn bound_remote() -> (Remote, File) {
+        let (mut r, slave) = remote();
+        r.enable_notices();
+        let n = "a".repeat(32);
+        r.accept(format!("{}{}", notice("cap"), frame(Frame::Offer)).as_bytes())
+            .unwrap();
+        r.mail_frames.clear();
+        r.notices.expected = Some(n.clone());
+        r.accept(
+            format!(
+                "{}{}",
+                notice(&format!("bound;{n}")),
+                frame(Frame::Returned(n))
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        r.mail_frames.clear();
+        (r, slave)
+    }
+    #[test]
+    fn notice_slot_waits_for_started_control_tail_before_applying_any_of_its_read() {
+        let (mut remote, _slave) = bound_remote();
+        let n = "a".repeat(32);
+        remote
+            .accept(
+                format!(
+                    "before{}after\x1b]7770;FACTION-NOTICE1;bound;bad",
+                    notice(&format!("slot;{n};1"))
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        assert!(
+            remote.output.is_empty(),
+            "slot escaped before its control tail validated"
+        );
+        assert!(remote.accept(b"\x07").is_err());
+        assert!(remote.output.is_empty());
+        let (mut remote, _slave) = bound_remote();
+        remote
+            .accept(format!("before{}\x1b[3", notice(&format!("slot;{n};1"))).as_bytes())
+            .unwrap();
+        assert!(remote.output.is_empty());
+        remote.accept(b"1mafter").unwrap();
+        assert_eq!(
+            remote.output,
+            format!("before{}\x1b[31mafter", LocalNotice::Unknown.text()).as_bytes()
+        );
+    }
+    #[test]
+    fn notice_insertion_and_deferred_controls_share_unchanged_output_and_control_caps() {
+        let (mut remote, _slave) = bound_remote();
+        let n = "a".repeat(32);
+        remote.output = vec![b'x'; 32768 - LocalNotice::Unknown.text().len() + 1];
+        let original = remote.output.clone();
+        assert!(
+            remote
+                .accept(notice(&format!("slot;{n};1")).as_bytes())
+                .is_err()
+        );
+        assert_eq!(remote.output, original);
+        let (mut remote, _slave) = bound_remote();
+        let controls = (1..=25)
+            .map(|s| notice(&format!("slot;{n};{s}")))
+            .collect::<String>();
+        assert!(remote.accept(controls.as_bytes()).is_err());
+        assert!(remote.output.is_empty());
+    }
+    #[test]
+    fn fragmented_notice_binding_and_return_use_one_exchange_and_same_child() {
+        let (mut remote, mut slave) = remote();
+        remote.enable_notices();
+        remote
+            .accept(format!("{}{}", notice("cap"), frame(Frame::Offer)).as_bytes())
+            .unwrap();
+        remote.mail_frames.clear();
+        let child = remote.child.id();
+        let peer = std::thread::spawn(move || {
+            let n = "a".repeat(32);
+            let expected = format!("@NOTICE1 back {n}\r");
+            let mut input = vec![0; expected.len()];
+            slave.read_exact(&mut input).unwrap();
+            assert_eq!(input, expected.as_bytes());
+            for byte in format!(
+                "{}{}MENU",
+                notice(&format!("bound;{n}")),
+                frame(Frame::Returned(n))
+            )
+            .bytes()
+            {
+                slave.write_all(&[byte]).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        });
+        remote
+            .mail_exchange(&Request::Back("a".repeat(32)))
+            .unwrap();
+        while remote.output.len() < 4 {
+            wait(
+                &remote.pty,
+                PollFlags::IN,
+                Instant::now() + Duration::from_secs(1),
+            )
+            .unwrap();
+            remote.pump().unwrap();
+        }
+        assert_eq!(remote.output, b"MENU");
+        assert_eq!(remote.child.id(), child);
+        peer.join().unwrap();
+    }
+    #[test]
+    fn advertised_broken_binding_does_not_fallback_and_uses_original_deadline() {
+        for suffix in [
+            frame(Frame::Returned("a".repeat(32))),
+            notice(&format!("bound;{}", "b".repeat(32))),
+            format!(
+                "{}{}",
+                notice(&format!("bound;{}", "a".repeat(32))),
+                frame(Frame::Returned("b".repeat(32)))
+            ),
+            format!(
+                "{}{}\x1b]7770;FACTION-NOTICE1;slot;bad",
+                notice(&format!("bound;{}", "a".repeat(32))),
+                frame(Frame::Returned("a".repeat(32)))
+            ),
+        ] {
+            let (mut remote, mut slave) = remote();
+            remote.enable_notices();
+            remote
+                .accept(format!("{}{}", notice("cap"), frame(Frame::Offer)).as_bytes())
+                .unwrap();
+            remote.mail_frames.clear();
+            let (done, released) = std::sync::mpsc::channel();
+            let peer = std::thread::spawn(move || {
+                let expected = format!("@NOTICE1 back {}\r", "a".repeat(32));
+                let mut input = vec![0; expected.len()];
+                read_all(
+                    &mut slave,
+                    &mut input,
+                    Instant::now() + Duration::from_secs(1),
+                )
+                .unwrap();
+                assert_eq!(input, expected.as_bytes());
+                slave.write_all(suffix.as_bytes()).unwrap();
+                released.recv_timeout(Duration::from_secs(1)).unwrap();
+                nonblock(&slave).unwrap();
+                let mut extra = [0; 128];
+                assert_eq!(
+                    slave.read(&mut extra).unwrap_err().kind(),
+                    io::ErrorKind::WouldBlock,
+                    "unexpected fallback command"
+                );
+            });
+            let start = Instant::now();
+            assert!(
+                remote
+                    .mail_exchange_until(
+                        &Request::Back("a".repeat(32)),
+                        Some(start + Duration::from_millis(150))
+                    )
+                    .is_err()
+            );
+            assert!(start.elapsed() < Duration::from_secs(1));
+            done.send(()).unwrap();
+            peer.join().unwrap();
+        }
     }
     #[test]
     fn mail_return_discards_pre_ack_text_and_keeps_post_ack_fifo() {

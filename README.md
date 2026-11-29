@@ -139,9 +139,15 @@ The protocols have separate jobs:
 Sysops can add an optional [main-menu encrypted home-mail entry](docs/main-menu-mail.md).
 The native client unlocks locally and returns to the same board visit; ordinary
 SSH keeps an explanatory fallback, and Files/SFTP need not be enabled. In the
-native entry, **N: Local notices** opts into locked, stale device-local counts for
+ordinary manual entry, **N: Local notices** opts into locked, stale device-local counts for
 that visit. The same setting applies in Files; enabling it never unlocks mail or
 contacts a home server.
+The separate default-off [experimental fresh-check profile](docs/main-menu-mail.md#experimental-fresh-checks-during-a-visit)
+uses explicit client/sysop opt-ins and fresh consent for a nonrenewing 120-second
+receive lease during the same visit. Its worker can retain unlocked keys while
+the BBS remains usable; stopping is cooperative and does not confirm locking.
+Legacy notices show lock unconfirmed while that owner remains. This prototype
+does not inherit the manual features' earlier NetBSD qualification.
 The [local inbox](docs/local-mail-inbox.md) includes a device-local correspondent
 picker for browsing one retained account/device at a time, local search and a
 deliberately opened conversation preview of unlocked retained mail. The manual

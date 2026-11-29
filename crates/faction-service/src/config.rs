@@ -28,6 +28,7 @@ pub struct Config {
     pub session_seconds: u64,
     pub ansi: bool,
     pub operator_status: bool,
+    pub experimental_mail_notices: bool,
     pub files_uid: Option<u32>,
     pub files_auth_uid: Option<u32>,
     pub doors_uid: Option<u32>,
@@ -88,6 +89,7 @@ impl Config {
         let session_seconds = integer(&mut t, "session_seconds", Some(1800), 1, 1800)?;
         let ansi = boolean(&mut t, "ansi", true)?;
         let operator_status = boolean(&mut t, "operator_status", false)?;
+        let experimental_mail_notices = boolean(&mut t, "experimental_mail_notices", false)?;
         let doors_uid = if t.contains_key("doors_uid") {
             Some(integer(&mut t, "doors_uid", None, 1, u32::MAX as u64)? as u32)
         } else {
@@ -172,6 +174,7 @@ impl Config {
             session_seconds,
             ansi,
             operator_status,
+            experimental_mail_notices,
             doors_uid,
             classic_games,
         })
@@ -223,6 +226,18 @@ mod tests {
         os::unix::fs::{PermissionsExt, symlink},
     };
     const BASE: &str = "version=1\nterminal_uid=123\n";
+    #[test]
+    fn notice_presentation_configuration_is_default_off_and_strict_boolean() {
+        assert!(!Config::parse(BASE).unwrap().experimental_mail_notices);
+        assert!(
+            Config::parse(&format!("{BASE}experimental_mail_notices=true\n"))
+                .unwrap()
+                .experimental_mail_notices
+        );
+        for value in ["1", "'true'", "[]"] {
+            assert!(Config::parse(&format!("{BASE}experimental_mail_notices={value}\n")).is_err());
+        }
+    }
     #[test]
     fn roaming_manifest_is_optional_and_has_a_bounded_absolute_path() {
         assert!(

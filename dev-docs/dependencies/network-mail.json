@@ -42,7 +42,7 @@
           ],
           "license": "BSD-3-Clause",
           "manifest": "crates/faction-client/Cargo.toml",
-          "manifest_sha256": "04d954f7285dc450c725bc62e355a026bef909de2dfe07a4d6abde85f8882a03",
+          "manifest_sha256": "1cafa8b44603faf9901279d07d7c5d09e6ba8b34d49349d86e4334262f602dba",
           "name": "faction-client",
           "version": "0.1.0-alpha.1"
         },
@@ -2370,7 +2370,7 @@
           ],
           "license": "BSD-3-Clause",
           "manifest": "crates/faction-client/Cargo.toml",
-          "manifest_sha256": "04d954f7285dc450c725bc62e355a026bef909de2dfe07a4d6abde85f8882a03",
+          "manifest_sha256": "1cafa8b44603faf9901279d07d7c5d09e6ba8b34d49349d86e4334262f602dba",
           "name": "faction-client",
           "version": "0.1.0-alpha.1"
         },
@@ -4664,7 +4664,7 @@
           ],
           "license": "BSD-3-Clause",
           "manifest": "crates/faction-client/Cargo.toml",
-          "manifest_sha256": "04d954f7285dc450c725bc62e355a026bef909de2dfe07a4d6abde85f8882a03",
+          "manifest_sha256": "1cafa8b44603faf9901279d07d7c5d09e6ba8b34d49349d86e4334262f602dba",
           "name": "faction-client",
           "version": "0.1.0-alpha.1"
         },
@@ -6942,7 +6942,7 @@
   },
   "manifests": {
     "Cargo.toml": "ac63b814c4753c3812c6cd4002991157ef103c709c39e75a8fad581916f0a1f7",
-    "crates/faction-client/Cargo.toml": "04d954f7285dc450c725bc62e355a026bef909de2dfe07a4d6abde85f8882a03",
+    "crates/faction-client/Cargo.toml": "1cafa8b44603faf9901279d07d7c5d09e6ba8b34d49349d86e4334262f602dba",
     "crates/faction-xmpp/Cargo.toml": "0f040116bdf9475b59c8f3fa070455c67ef16e05821b5da07d7f657c34b16968"
   },
   "native_vendor_sha256": {

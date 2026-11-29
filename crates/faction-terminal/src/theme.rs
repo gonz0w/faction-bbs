@@ -984,6 +984,7 @@ pub struct Menu<'a> {
     sysop: bool,
     focus: usize,
     columns: usize,
+    notice_row: bool,
 }
 impl<'a> Menu<'a> {
     pub fn new(theme: &'a Theme, sysop: bool) -> Self {
@@ -992,6 +993,7 @@ impl<'a> Menu<'a> {
     /// The caller still owns geometry validation and plain-mode fallback.
     pub fn with_columns(theme: &'a Theme, sysop: bool, columns: u16) -> Self {
         Self {
+            notice_row: false,
             columns: usize::from(columns.clamp(40, 240)),
             theme,
             sysop,
@@ -1004,6 +1006,11 @@ impl<'a> Menu<'a> {
     }
     pub fn focus(&self) -> usize {
         self.focus
+    }
+    /// Reserve one empty top row only for explicitly negotiated presentation.
+    pub fn with_notice_row(mut self, enabled: bool) -> Self {
+        self.notice_row = enabled;
+        self
     }
     pub fn feed(&mut self, key: Key) -> Option<Action> {
         match key {
@@ -1080,7 +1087,11 @@ impl<'a> Menu<'a> {
         if self.columns >= 80 { 76 } else { 38 }
     }
     fn position(&self, row: usize) -> String {
-        format!("\x1b[{};{}H", row, (self.columns - self.width()) / 2 + 1)
+        format!(
+            "\x1b[{};{}H",
+            row + usize::from(self.notice_row),
+            (self.columns - self.width()) / 2 + 1
+        )
     }
     fn line(&self, row: usize, text: &str, style: Style) -> String {
         format!(
@@ -1114,7 +1125,7 @@ impl<'a> Menu<'a> {
             let left = (self.columns - self.width()) / 2 + 2 + col * 37;
             return format!(
                 "\x1b[{};{}H{}{} {}[{}]{} {:<26}{}\x1b[0m",
-                row + 5,
+                row + 5 + usize::from(self.notice_row),
                 left,
                 style.sgr(),
                 if focused { ">" } else { " " },
@@ -1216,7 +1227,7 @@ impl<'a> Menu<'a> {
         )
     }
     fn visible(&self) -> usize {
-        if !self.grid() && self.theme.entries.len() > 11 {
+        if !self.grid() && self.theme.entries.len() > if self.notice_row { 9 } else { 11 } {
             9
         } else {
             self.theme.entries.len()
@@ -1230,7 +1241,7 @@ impl<'a> Menu<'a> {
         }
     }
     pub fn redraw(&self, previous: usize) -> String {
-        if self.window_start(previous) != self.window_start(self.focus) {
+        if self.needs_full_redraw(previous) {
             return self.render();
         }
 
@@ -1248,6 +1259,9 @@ impl<'a> Menu<'a> {
                 }
             )
         }
+    }
+    pub fn needs_full_redraw(&self, previous: usize) -> bool {
+        self.window_start(previous) != self.window_start(self.focus)
     }
 }
 
