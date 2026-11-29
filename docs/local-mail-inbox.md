@@ -50,19 +50,26 @@ view.
 
 ## Search retained mail
 
-In an unlocked inbox, press **S**, enter text and press Enter. Your input is
-hidden as you type. Search finds a
+In an unlocked inbox or conversation, press **S**, enter text and press Enter.
+Your input is hidden as you type. Search finds a
 literal, case-sensitive Unicode substring in the peer account, subject or body
 of each retained record. The text must match within one field; it cannot span
 fields. The query can use up to 64 UTF-8 bytes. Invalid or longer input is
-rejected and leaves the previous search active. Press S and then Enter with an
-empty prompt to clear it.
+rejected and leaves the previous search and selection intact. When a query is
+active, **L: Clear search** clears it. L has no effect when no query is active.
+You can also press S and then Enter with an empty prompt to clear it.
 
 Search works with the current All or Unread filter and, inside a correspondent
 inbox, only that account and device. Results remain newest first, with the
 original record numbers and six entries per page. A new or cleared search
 selects the newest eligible record. The list shows a generic search indicator,
 not the query. If no records match, the list is empty.
+
+Inside a conversation, results stay in local append order, oldest first. Search
+and clear keep the same correspondent and All/Unread filter. The conversation
+shares its query with its parent correspondent inbox; **B** returns with that
+query and the eligible selected record. L in either view clears their shared
+query and selects the newest eligible record.
 
 A newly opened correspondent inbox starts without a search. Returning through
 the picker restores the original inbox's search; leaving an inbox discards its

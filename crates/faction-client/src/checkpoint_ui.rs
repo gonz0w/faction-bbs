@@ -621,6 +621,28 @@ impl Screen<'_> {
                 .collect(),
         ))
     }
+    fn update_inbox_search(
+        &mut self,
+        v: &CheckpointVault,
+        list: &mut inbox::Inbox,
+        search: &mut inbox::Search,
+        clear: bool,
+    ) -> io::Result<bool> {
+        let query = if clear {
+            Some(inbox::Search::default())
+        } else {
+            self.search_line()?
+        };
+        if let Some(query) = query {
+            let matching = Self::inbox_matches(v, &query)?;
+            list.search(matching);
+            *search = query;
+            Ok(true)
+        } else {
+            self.print("Search rejected; previous query kept.\r\n")?;
+            Ok(false)
+        }
+    }
     fn correspondents(
         &mut self,
         v: &mut CheckpointVault,
@@ -800,7 +822,11 @@ impl Screen<'_> {
             if exchange.is_some() {
                 self.print("[X] Home exchange\r\n")?;
             }
-            self.print("[S] Search  [B] Back\r\n")?;
+            self.print(if search.active() {
+                "[S] Search  [B] Back  [L] Clear search\r\n"
+            } else {
+                "[S] Search  [B] Back\r\n"
+            })?;
             loop {
                 let Some(key) = decoder.feed(self.byte()?, Instant::now()) else {
                     continue;
@@ -821,13 +847,11 @@ impl Screen<'_> {
                         list.filter(inbox::Filter::All);
                     }
                     Key::Hotkey(b'S') => {
-                        if let Some(query) = self.search_line()? {
-                            let matching = Self::inbox_matches(v, &query)?;
-                            *search = query;
-                            list.search(matching);
-                        } else {
-                            self.print("Search rejected; previous query kept.\r\n")?;
-                        }
+                        self.update_inbox_search(v, list, search, false)?;
+                        decoder = Decoder::new();
+                    }
+                    Key::Hotkey(b'L') if search.active() => {
+                        self.update_inbox_search(v, list, search, true)?;
                         decoder = Decoder::new();
                     }
                     #[cfg(feature = "network-mail")]
@@ -875,7 +899,7 @@ impl Screen<'_> {
         exchange: Option<&HomeExchange<'_>>,
         group: usize,
         list: &mut inbox::Inbox,
-        search: &inbox::Search,
+        search: &mut inbox::Search,
     ) -> io::Result<()> {
         let mut model = conversation::Conversation::new(list);
         let mut decoder = Decoder::new();
@@ -924,7 +948,9 @@ impl Screen<'_> {
                     self.unicode,
                 ))?;
             }
-            self.print("[Up/Down J/K] Select  [N/P] Page\r\n[Enter/O] Open full record\r\n")?;
+            self.print(
+                "[Up/Down J/K] Select  [N/P] Page\r\n[Enter/O] Open  [S] Search  [B] Back\r\n",
+            )?;
             #[cfg(feature = "network-mail")]
             let writing = online
                 && exchange.is_some_and(|exchange| {
@@ -949,9 +975,21 @@ impl Screen<'_> {
             }
             #[cfg(feature = "network-mail")]
             if writing {
-                self.print("[W] Write fresh text  ")?;
+                self.print("[W] Write fresh text")?;
+                if search.active() {
+                    self.print("  ")?;
+                }
             }
-            self.print("[B] Back\r\n")?;
+            if search.active() {
+                self.print("[L] Clear search")?;
+            }
+            #[cfg(feature = "network-mail")]
+            let extra_hint = writing || search.active();
+            #[cfg(not(feature = "network-mail"))]
+            let extra_hint = search.active();
+            if extra_hint {
+                self.print("\r\n")?;
+            }
             loop {
                 let Some(key) = decoder.feed(self.byte()?, Instant::now()) else {
                     continue;
@@ -961,6 +999,17 @@ impl Screen<'_> {
                     Key::Down | Key::Hotkey(b'J') => model.down(),
                     Key::Hotkey(b'N') => model.next(),
                     Key::Hotkey(b'P') => model.previous(),
+                    Key::Hotkey(b'S') => {
+                        if self.update_inbox_search(v, list, search, false)? {
+                            model = conversation::Conversation::new(list);
+                        }
+                        decoder = Decoder::new();
+                    }
+                    Key::Hotkey(b'L') if search.active() => {
+                        self.update_inbox_search(v, list, search, true)?;
+                        model = conversation::Conversation::new(list);
+                        decoder = Decoder::new();
+                    }
                     #[cfg(feature = "network-mail")]
                     Key::Hotkey(b'W') if writing => {
                         self.write_message_in(v, None, Some((exchange.unwrap().settings, group)))?;

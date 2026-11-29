@@ -368,7 +368,14 @@ fn archive_review(
             assert_eq!(screen.online_menu(&f.vault).unwrap(), b'L');
         } else if route == "conversation" {
             screen
-                .conversation(&mut f.vault, true, Some(&exchange), 0, &mut list, &search)
+                .conversation(
+                    &mut f.vault,
+                    true,
+                    Some(&exchange),
+                    0,
+                    &mut list,
+                    &mut search,
+                )
                 .unwrap();
         } else {
             screen
