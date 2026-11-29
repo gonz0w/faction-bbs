@@ -54,6 +54,20 @@ pub struct Entry {
     pub index: usize,
     pub status: Status,
 }
+/// Find only unread metadata strictly beyond the current displayed position.
+/// Missing selections and directions without a candidate keep their position.
+pub(super) fn unread_position(entries: &[Entry], position: usize, forward: bool) -> usize {
+    if entries.get(position).is_none() {
+        return position;
+    }
+    let unread = |&candidate: &usize| entries[candidate].status == Status::Unread;
+    if forward {
+        (position + 1..entries.len()).find(unread)
+    } else {
+        (0..position).rev().find(unread)
+    }
+    .unwrap_or(position)
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Filter {
     All,
@@ -155,6 +169,9 @@ impl Inbox {
                 self.shown.len().div_ceil(PAGE_ROWS),
             )
         }
+    }
+    pub fn unread(&mut self, forward: bool) {
+        self.position = unread_position(&self.shown, self.position, forward);
     }
     pub fn first(&mut self) {
         self.position = 0;
