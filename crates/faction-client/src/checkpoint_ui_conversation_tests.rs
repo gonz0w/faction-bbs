@@ -446,7 +446,7 @@ fn conversation_actual_interface_helper() {
                 output: std::fs::File::create(&capture).unwrap(),
                 saved,
             };
-            let query = super::inbox::Search::parse(b"received selected").unwrap();
+            let mut query = super::inbox::Search::parse(b"received selected").unwrap();
             let mut list = Inbox::new(Screen::inbox_group_entries(&vault, Some(0)).unwrap());
             list.search(Screen::inbox_matches(&vault, &query).unwrap());
             list.select_index(0);
@@ -511,7 +511,7 @@ fn conversation_actual_interface_helper() {
                     activity: Instant::now(),
                     unicode,
                 }
-                .conversation(&mut vault, true, None, 0, &mut list, &query)
+                .conversation(&mut vault, true, None, 0, &mut list, &mut query)
                 .unwrap();
                 let _input = driver.join().unwrap();
             });
@@ -567,7 +567,7 @@ fn conversation_actual_interface_helper() {
             output: std::fs::File::create(&capture).unwrap(),
             saved,
         };
-        let query = super::inbox::Search::parse(b"received selected").unwrap();
+        let mut query = super::inbox::Search::parse(b"received selected").unwrap();
         let mut list = Inbox::new(Screen::inbox_group_entries(&vault, Some(0)).unwrap());
         assert!(list.filter(Filter::Unread));
         list.search(Screen::inbox_matches(&vault, &query).unwrap());
@@ -582,7 +582,7 @@ fn conversation_actual_interface_helper() {
                 activity: Instant::now(),
                 unicode: true,
             }
-            .conversation(&mut vault, online, None, 0, &mut list, &query)
+            .conversation(&mut vault, online, None, 0, &mut list, &mut query)
             .unwrap();
             drop(term);
             let output = std::fs::read_to_string(&capture).unwrap();
@@ -614,7 +614,7 @@ fn conversation_actual_interface_helper() {
                     activity: Instant::now(),
                     unicode: false,
                 }
-                .conversation(&mut vault, false, None, 0, &mut list, &query)
+                .conversation(&mut vault, false, None, 0, &mut list, &mut query)
                 .unwrap();
                 let _input = driver.join().unwrap();
             });
@@ -679,7 +679,14 @@ fn conversation_actual_interface_helper() {
             },
             unicode: false,
         }
-        .conversation(&mut vault, false, None, 0, &mut list, &Default::default())
+        .conversation(
+            &mut vault,
+            false,
+            None,
+            0,
+            &mut list,
+            &mut Default::default(),
+        )
         .unwrap_err();
         if !fail_output {
             assert_eq!(
@@ -712,4 +719,362 @@ fn conversation_actual_interface_helper() {
     let owned = root.0.clone();
     drop(root);
     assert!(!owned.exists());
+}
+
+#[test]
+fn conversation_search_updates_parent_without_persisting_query() {
+    search_control_child("conversation_search_control_helper");
+}
+
+#[test]
+fn retained_search_clear_key_updates_both_views_and_is_inert_without_query() {
+    search_control_child("retained_search_clear_control_helper");
+}
+
+fn search_control_child(helper: &str) {
+    let before = rustix::process::getrlimit(rustix::process::Resource::Core);
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            &format!("checkpoint_ui::conversation_tests::{helper}"),
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let after = rustix::process::getrlimit(rustix::process::Resource::Core);
+    assert_eq!(
+        (after.current, after.maximum),
+        (before.current, before.maximum)
+    );
+    assert!(
+        child.status.success()
+            && String::from_utf8_lossy(&child.stdout).contains("1 passed; 0 failed"),
+        "retained search control: {} {}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
+#[ignore = "owned subprocess helper for conversation search"]
+fn conversation_search_control_helper() {
+    retained_search_controls(false);
+}
+
+#[test]
+#[ignore = "owned subprocess helper for one-key search clear"]
+fn retained_search_clear_control_helper() {
+    retained_search_controls(true);
+}
+
+fn retained_search_controls(clear: bool) {
+    use super::{LocalTerminal, Screen, inbox::Search, now};
+    use faction_client::{
+        mail_checkpoint::{CheckpointVault, Wire},
+        mail_data::{Data, hex},
+        mail_vault::Store,
+    };
+    use faction_omemo::{Device, sce};
+    use std::{
+        io::Write,
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+    const QUERY: &str = "needleλ.*";
+    const PROMPT: &str = "Search (64 bytes; blank clears): ";
+    struct Owned(std::path::PathBuf);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            assert!(self.0.join("OWNED").is_file());
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let mut id = [0; 16];
+    getrandom::fill(&mut id).unwrap();
+    let root = Owned(
+        std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("faction406-407-search-OWNED-{}", hex(&id))),
+    );
+    std::fs::create_dir(&root.0).unwrap();
+    std::fs::set_permissions(&root.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(
+        root.0.join("OWNED"),
+        b"synthetic retained search controls\n",
+    )
+    .unwrap();
+    let path = root.0.join("vault");
+    let timestamp = now().unwrap();
+    let (mut vault, _) = CheckpointVault::create(
+        Store::at(&path, true).unwrap(),
+        Data::new("alice@home.test".into()).unwrap(),
+        b"synthetic retained search password",
+        101,
+        timestamp,
+    )
+    .unwrap();
+    // Preserve real canonical history across fresh devices: both other-device
+    // and other-account records match the query but must stay outside the group.
+    for (ordinal, (address, device, count)) in [
+        ("bob@away.test", 203, 1),
+        ("carol@away.test", 202, 1),
+        ("bob@away.test", 202, 5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if ordinal != 0 {
+            vault.fresh_device(101 + ordinal as u32, timestamp).unwrap();
+        }
+        let mut peer = Device::fresh().unwrap();
+        let local = vault.bundle().unwrap();
+        let remote = peer.bundle().unwrap();
+        vault
+            .enroll(
+                address,
+                device,
+                &format!("ed25519:{}", hex(&remote.identity)),
+                timestamp,
+            )
+            .unwrap();
+        peer.trust(&format!("ed25519:{}", hex(&local.identity)))
+            .unwrap();
+        peer.start(&local).unwrap();
+        for n in 0..count {
+            let body = format!(
+                "{}{}",
+                "x".repeat(120),
+                if n == 2 || n == 4 { "miss" } else { QUERY }
+            );
+            let subject = format!("synthetic record {}", vault.history().unwrap().len() + 1);
+            // Decreasing sender time must not replace local append order.
+            let sent_at = timestamp + 10 - n;
+            let plain = sce::encode(address, "alice@home.test", sent_at, &subject, &body).unwrap();
+            let incoming = peer.seal(&plain).unwrap();
+            vault
+                .receive(
+                    &Wire {
+                        namespace: "urn:xmpp:omemo:2".into(),
+                        from: address.into(),
+                        to: "alice@home.test".into(),
+                        device,
+                        to_device: 101 + ordinal as u32,
+                        identity: remote.identity,
+                        sent_at,
+                        key: incoming.key,
+                        prekey: incoming.prekey,
+                        payload: incoming.payload,
+                    },
+                    timestamp,
+                )
+                .unwrap();
+        }
+    }
+    vault
+        .queue(
+            [9; 16],
+            "synthetic sent",
+            &format!("{}{QUERY}", "x".repeat(120)),
+            timestamp,
+            timestamp,
+        )
+        .unwrap();
+    vault.enable_read_tracking().unwrap();
+    vault
+        .mark_read(3, vault.history().unwrap()[3].received_id().unwrap())
+        .unwrap();
+    let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    for unicode in [false, true] {
+        for filter in [Filter::All, Filter::Unread] {
+            let newest = if filter == Filter::All { 7 } else { 6 };
+            let matched = if filter == Filter::All { 7 } else { 5 };
+            let older_match = if filter == Filter::All { 5 } else { 2 };
+            // Exercise clear from conversation and inbox independently. A global
+            // inbox uses the same input path, with no correspondent boundary.
+            let routes: &[u8] = if clear { b"tig" } else { b"t" };
+            for &route in routes {
+                let group = (route != b'g').then_some(2);
+                let mut list = Inbox::new(Screen::inbox_group_entries(&vault, group).unwrap());
+                assert!(list.filter(filter));
+                let mut query = if clear {
+                    Search::parse(QUERY.as_bytes()).unwrap()
+                } else {
+                    Search::default()
+                };
+                list.search(Screen::inbox_matches(&vault, &query).unwrap());
+                if !clear {
+                    list.select_index(2);
+                }
+                let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+                let mut input = std::fs::File::from(master);
+                let saved = rustix::termios::tcgetattr(&slave).unwrap();
+                let mut raw = saved.clone();
+                raw.make_raw();
+                rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw)
+                    .unwrap();
+                let capture = root.0.join("output");
+                let mut term = LocalTerminal {
+                    input: slave.into(),
+                    output: std::fs::File::create(&capture).unwrap(),
+                    saved,
+                };
+                let driver_capture = capture.clone();
+                let reached = std::thread::scope(|scope| {
+                    let driver = scope.spawn(move || {
+                        if clear {
+                            input
+                                .write_all(if route == b't' { b"tklbjlb" } else { b"jljlb" })
+                                .unwrap();
+                            return (true, input);
+                        }
+                        input.write_all(b"ts").unwrap();
+                        let deadline = Instant::now() + Duration::from_secs(3);
+                        while !std::fs::read_to_string(&driver_capture)
+                            .unwrap()
+                            .contains(PROMPT)
+                        {
+                            if Instant::now() >= deadline {
+                                // Missing S is an assertion RED, with a clean UI exit.
+                                input.write_all(b"bb").unwrap();
+                                return (false, input);
+                            }
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                        let mut keys = format!("{QUERY}\rks").into_bytes();
+                        keys.extend_from_slice(b"\xff\rs");
+                        keys.extend_from_slice(&[b'q'; 65]);
+                        keys.extend_from_slice(b"\rbtsabsent\xce\xbb\rbts\rbb");
+                        input.write_all(&keys).unwrap();
+                        (true, input)
+                    });
+                    Screen {
+                        term: &mut term,
+                        activity: Instant::now(),
+                        unicode,
+                    }
+                    .inbox_view(&mut vault, false, None, group, &mut list, &mut query)
+                    .unwrap();
+                    driver.join().unwrap().0
+                });
+                drop(term);
+                let output = std::fs::read_to_string(&capture).unwrap();
+                assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+                assert!(!output.contains(QUERY), "hidden query must not echo");
+                for row in output.lines().filter(|row| row.starts_with("[S] Search")) {
+                    assert!(
+                        row.ends_with("[B] Back"),
+                        "inbox return must finish the menu: {row}"
+                    );
+                }
+                let frames = output
+                    .split("---------------------------------------\r\n")
+                    .filter(|frame| frame.starts_with("[LOCAL CONVERSATION]"))
+                    .collect::<Vec<_>>();
+                if clear {
+                    assert!(
+                        output.contains("[L] Clear search"),
+                        "active query needs a visible clear action"
+                    );
+                    assert!(!query.active(), "L clears the shared view query");
+                    assert_eq!(list.mode(), filter);
+                    assert_eq!(
+                        list.selected().unwrap().index,
+                        newest - 1,
+                        "inert L must preserve the moved selection"
+                    );
+                    let parent = output
+                        .rsplit(if group.is_some() {
+                            "[LOCAL CORRESPONDENT INBOX]"
+                        } else {
+                            "[LOCAL INBOX]"
+                        })
+                        .next()
+                        .unwrap();
+                    assert!(!parent.contains("Local search active."));
+                    assert!(!parent.contains("[L] Clear search"));
+                    if route == b't' {
+                        assert_eq!(frames.len(), 3, "inactive L must not redraw");
+                        assert!(frames[2].contains(&format!("> {:02} ", newest + 1)));
+                        assert!(!frames[2].contains(" / Search"));
+                        assert!(!frames[2].contains("[L] Clear search"));
+                    }
+                } else {
+                    assert!(
+                        reached,
+                        "S in a conversation must open the existing hidden search prompt"
+                    );
+                    assert_eq!(frames.len(), 9);
+                    assert!(
+                        frames[1].contains(&format!("> {:02} ", matched + 1)),
+                        "new query selects newest eligible"
+                    );
+                    for frame in &frames[2..=4] {
+                        assert!(
+                            frame.contains(&format!("> {:02} ", older_match + 1)),
+                            "rejected query keeps the prior selection"
+                        );
+                        assert!(frame.contains(" / Search"));
+                    }
+                    assert_eq!(
+                        output
+                            .matches("Search rejected; previous query kept.")
+                            .count(),
+                        2
+                    );
+                    if filter == Filter::Unread {
+                        assert!(
+                            frames[1].find("03 RECEIVED").unwrap()
+                                < frames[1].find("06 RECEIVED").unwrap()
+                        );
+                        assert!(!frames[1].contains("04 RECEIVED"));
+                        assert!(!frames[1].contains("08 SENT"));
+                    } else {
+                        assert!(
+                            frames[1].find("06 RECEIVED").unwrap()
+                                < frames[1].find("08 SENT").unwrap()
+                        );
+                    }
+                    assert!(frames[6].contains("No eligible retained records."));
+                    assert!(frames[7].contains("No eligible retained records."));
+                    assert!(
+                        frames[8].contains(&format!("> {:02} ", newest + 1)),
+                        "blank search resets to newest"
+                    );
+                    assert!(!query.active());
+                    assert_eq!(list.mode(), filter);
+                    assert_eq!(list.selected().unwrap().index, newest);
+                    let parents = output
+                        .split("[LOCAL CORRESPONDENT INBOX]")
+                        .skip(1)
+                        .collect::<Vec<_>>();
+                    assert!(parents[1].contains("Local search active."));
+                    assert!(
+                        parents[1].contains(&format!("> {:02} ", older_match + 1)),
+                        "Back shares the exact selected record and query"
+                    );
+                    assert!(!parents[1].contains("synthetic record 1\r\n"));
+                    assert!(!parents[1].contains("synthetic record 2\r\n"));
+                    assert!(parents[2].contains("No matching retained records."));
+                    assert!(!parents[3].contains("Local search active."));
+                }
+                for frame in frames {
+                    let draw = frame.split(PROMPT).next().unwrap();
+                    assert!(draw.lines().count() <= 23);
+                    assert!(
+                        draw.lines()
+                            .all(|row| faction_terminal::text::width(row) <= 39)
+                    );
+                    if filter == Filter::Unread {
+                        assert!(draw.contains(" / Unread"));
+                    }
+                }
+            }
+        }
+    }
+    drop(vault);
+    let owned = root.0.clone();
+    drop(root);
+    assert!(!owned.exists(), "owned fixture teardown");
 }

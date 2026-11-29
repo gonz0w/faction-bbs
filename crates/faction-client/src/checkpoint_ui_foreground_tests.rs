@@ -834,7 +834,7 @@ fn view_controlled(
     };
     let mut list = inbox::Inbox::new(Screen::inbox_group_entries(&f.vault, Some(0)).unwrap());
     list.filter(filter);
-    let search = inbox::Search::parse(b"keep").unwrap();
+    let mut search = inbox::Search::parse(b"keep").unwrap();
     list.search(Screen::inbox_matches(&f.vault, &search).unwrap());
     list.select_index(selected);
     let result = std::thread::scope(|scope| {
@@ -855,7 +855,7 @@ fn view_controlled(
             online.then_some(&exchange),
             0,
             &mut list,
-            &search,
+            &mut search,
         );
         driver.join().unwrap();
         result

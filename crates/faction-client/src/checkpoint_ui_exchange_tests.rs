@@ -233,7 +233,14 @@ fn home_exchange_actual_consumer_helper() {
                     };
                     if surface == "conversation" {
                         screen
-                            .conversation(&mut vault, true, Some(&exchange), 0, &mut list, &search)
+                            .conversation(
+                                &mut vault,
+                                true,
+                                Some(&exchange),
+                                0,
+                                &mut list,
+                                &mut search,
+                            )
                             .unwrap();
                     } else {
                         screen

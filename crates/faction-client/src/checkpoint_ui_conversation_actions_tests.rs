@@ -78,6 +78,101 @@ pub(super) fn retain_finished(f: &Fixture) {
 }
 
 #[test]
+fn conversation_search_preserves_ordered_compatibility_footer() {
+    child("checkpoint_ui::foreground_tests::actions::conversation_search_footer_helper");
+}
+#[test]
+#[ignore = "owned subprocess helper"]
+fn conversation_search_footer_helper() {
+    for unicode in [false, true] {
+        let mut f = Fixture::new();
+        retain(&f);
+        for context in ["eligible", "offline", "revoked"] {
+            let online = context != "offline";
+            let writing = context == "eligible";
+            if context == "revoked" {
+                f.vault.revoke().unwrap();
+                assert!(conversation::compose_target(&f.vault, &f.settings, 0, f.time).is_err());
+            }
+            let before = std::fs::read(f.root.join("vault/mail.fkv")).unwrap();
+            let (result, text, list) = view_controlled(
+                &mut f,
+                online,
+                unicode,
+                0,
+                inbox::Filter::Unread,
+                None,
+                |d| {
+                    d.wait("[B] Back");
+                    d.send(b"l");
+                    d.wait("[LOCAL CONVERSATION]");
+                    d.wait("[B] Back");
+                    d.send(b"b");
+                },
+            );
+            result.unwrap();
+            std::fs::write(f.root.join(format!("footer-{context}.private")), &text).unwrap();
+            let frames = text
+                .split("---------------------------------------\r\n")
+                .filter(|frame| frame.starts_with("[LOCAL CONVERSATION]"))
+                .collect::<Vec<_>>();
+            assert_eq!(frames.len(), 2);
+            for (active, frame) in [true, false].into_iter().zip(frames) {
+                let rows = frame
+                    .trim_end_matches(['\r', '\n'])
+                    .lines()
+                    .collect::<Vec<_>>();
+                let footer = if writing {
+                    "[W] Write fresh text  [B] Back"
+                } else {
+                    "[B] Back"
+                };
+                assert_eq!(
+                    rows.last().copied(),
+                    Some(footer),
+                    "{context}, unicode={unicode}, active={active}: exact final return row"
+                );
+                assert_eq!(rows.len(), if online { 23 } else { 22 });
+                assert_eq!(frame.matches("[B] Back").count(), 1);
+                for row in &rows {
+                    assert!(faction_terminal::text::width(row) <= 39, "wide row: {row}");
+                }
+                let navigation = rows
+                    .iter()
+                    .position(|row| row.starts_with("[Up/Down J/K]"))
+                    .unwrap();
+                assert_eq!(
+                    rows[navigation + 1],
+                    if active {
+                        "[O] Open [S] Search [L] Clear search"
+                    } else {
+                        "[Enter/O] Open  [S] Search"
+                    }
+                );
+                if online {
+                    assert_eq!(
+                        rows[navigation + 2],
+                        if writing {
+                            "[E] Brief exchange  [X] Home exchange"
+                        } else {
+                            "[X] Home exchange"
+                        }
+                    );
+                } else {
+                    assert!(!frame.contains("[X] Home exchange"));
+                }
+                assert!(frame.contains("D202 / Unread"));
+            }
+            assert_eq!(list.mode(), inbox::Filter::Unread);
+            assert_eq!(
+                std::fs::read(f.root.join("vault/mail.fkv")).unwrap(),
+                before
+            );
+        }
+    }
+}
+
+#[test]
 fn conversation_write_entry() {
     child("checkpoint_ui::foreground_tests::actions::conversation_write_entry_helper");
 }
