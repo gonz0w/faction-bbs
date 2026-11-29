@@ -812,7 +812,7 @@ impl Screen<'_> {
                 self.print("\r\n")?;
             }
             self.print(
-                "[Up/Down J/K] [N/P] Pg [F/Z] First/Last\r\n[Enter/O] Open  [U] Unread  [A] All\r\n",
+                "[Up/Down J/K] [N/P] [F/Z] [D/H] Unread\r\n[Enter/O] Open  [U] Unread  [A] All\r\n",
             )?;
             if group.is_none() {
                 self.print("[C] Correspondents\r\n")?;
@@ -838,6 +838,8 @@ impl Screen<'_> {
                     Key::Hotkey(b'P') => list.previous(),
                     Key::Hotkey(b'F') => list.first(),
                     Key::Hotkey(b'Z') => list.last(),
+                    Key::Hotkey(b'D') => list.unread(true),
+                    Key::Hotkey(b'H') => list.unread(false),
                     Key::Hotkey(b'U') => {
                         unknown = v.read_summary()?.unread.is_none();
                         if !unknown {
@@ -950,7 +952,7 @@ impl Screen<'_> {
                     self.unicode,
                 ))?;
             }
-            self.print("[Up/Down J/K] [N/P] Pg [F/Z] First/Last\r\n")?;
+            self.print("[Up/Down J/K] [N/P] [F/Z] [D/H] Unread\r\n")?;
             self.print(if search.active() {
                 "[O] Open [S] Search [L] Clear search\r\n"
             } else {
@@ -994,6 +996,8 @@ impl Screen<'_> {
                     Key::Hotkey(b'P') => model.previous(),
                     Key::Hotkey(b'F') => model.first(),
                     Key::Hotkey(b'Z') => model.last(),
+                    Key::Hotkey(b'D') => model.unread(true),
+                    Key::Hotkey(b'H') => model.unread(false),
                     Key::Hotkey(b'S') => {
                         if self.update_inbox_search(v, list, search, false)? {
                             model = conversation::Conversation::new(list);

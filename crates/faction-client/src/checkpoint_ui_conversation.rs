@@ -74,6 +74,9 @@ impl Conversation {
             (self.position / PAGE + 1, self.entries.len().div_ceil(PAGE))
         }
     }
+    pub fn unread(&mut self, forward: bool) {
+        self.position = inbox::unread_position(&self.entries, self.position, forward);
+    }
     pub fn first(&mut self) {
         self.position = 0;
     }
