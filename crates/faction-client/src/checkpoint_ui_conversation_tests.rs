@@ -759,16 +759,38 @@ fn search_control_child(helper: &str) {
 #[test]
 #[ignore = "owned subprocess helper for conversation search"]
 fn conversation_search_control_helper() {
-    retained_search_controls(false);
+    retained_search_controls(false, None);
 }
 
 #[test]
 #[ignore = "owned subprocess helper for one-key search clear"]
 fn retained_search_clear_control_helper() {
-    retained_search_controls(true);
+    retained_search_controls(true, None);
 }
 
-fn retained_search_controls(clear: bool) {
+#[test]
+fn inbox_endpoints_keep_filtered_scope_and_checkpoint() {
+    search_control_child("inbox_endpoint_control_helper");
+}
+
+#[test]
+fn conversation_endpoints_return_exact_filtered_parent_selection() {
+    search_control_child("conversation_endpoint_control_helper");
+}
+
+#[test]
+#[ignore = "owned subprocess helper for inbox endpoints"]
+fn inbox_endpoint_control_helper() {
+    retained_search_controls(true, Some(false));
+}
+
+#[test]
+#[ignore = "owned subprocess helper for conversation endpoints"]
+fn conversation_endpoint_control_helper() {
+    retained_search_controls(true, Some(true));
+}
+
+fn retained_search_controls(clear: bool, endpoints: Option<bool>) {
     use super::{LocalTerminal, Screen, inbox::Search, now};
     use faction_client::{
         mail_checkpoint::{CheckpointVault, Wire},
@@ -820,7 +842,11 @@ fn retained_search_controls(clear: bool) {
     for (ordinal, (address, device, count)) in [
         ("bob@away.test", 203, 1),
         ("carol@away.test", 202, 1),
-        ("bob@away.test", 202, 5),
+        (
+            "bob@away.test",
+            202,
+            if endpoints.is_some() { 13 } else { 5 },
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -886,6 +912,14 @@ fn retained_search_controls(clear: bool) {
         .mark_read(3, vault.history().unwrap()[3].received_id().unwrap())
         .unwrap();
     let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    if let Some(conversation) = endpoints {
+        retained_endpoint_controls(&mut vault, &path, &root.0, conversation);
+        drop(vault);
+        let owned = root.0.clone();
+        drop(root);
+        assert!(!owned.exists(), "owned endpoint fixture teardown");
+        return;
+    }
     for unicode in [false, true] {
         for filter in [Filter::All, Filter::Unread] {
             let newest = if filter == Filter::All { 7 } else { 6 };
@@ -1077,4 +1111,175 @@ fn retained_search_controls(clear: bool) {
     let owned = root.0.clone();
     drop(root);
     assert!(!owned.exists(), "owned fixture teardown");
+}
+
+fn retained_endpoint_controls(
+    vault: &mut faction_client::mail_checkpoint::CheckpointVault,
+    path: &std::path::Path,
+    root: &std::path::Path,
+    conversation: bool,
+) {
+    use super::{LocalTerminal, Screen, inbox::Search};
+    use std::{io::Write, time::Instant};
+    const QUERY: &str = "needleλ.*";
+    let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    for unicode in [false, true] {
+        for filter in [Filter::All, Filter::Unread] {
+            let groups: &[Option<usize>] = if conversation {
+                &[Some(2)]
+            } else {
+                &[None, Some(2)]
+            };
+            for &group in groups {
+                let mut list = Inbox::new(Screen::inbox_group_entries(vault, group).unwrap());
+                assert!(list.filter(filter));
+                let mut query = Search::parse(QUERY.as_bytes()).unwrap();
+                list.search(Screen::inbox_matches(vault, &query).unwrap());
+                list.select_index(7);
+                let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+                let mut input = std::fs::File::from(master);
+                let saved = rustix::termios::tcgetattr(&slave).unwrap();
+                let mut raw = saved.clone();
+                raw.make_raw();
+                rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw)
+                    .unwrap();
+                let capture = root.join("endpoints-output");
+                let mut term = LocalTerminal {
+                    input: slave.into(),
+                    output: std::fs::File::create(&capture).unwrap(),
+                    saved,
+                };
+                // Feed real decoded hotkeys. Back must synchronize canonical record
+                // identity across the opposite display orders in both directions.
+                input
+                    .write_all(if conversation { b"tfbtzbb" } else { b"zfzfb" })
+                    .unwrap();
+                Screen {
+                    term: &mut term,
+                    activity: Instant::now(),
+                    unicode,
+                }
+                .inbox_view(vault, false, None, group, &mut list, &mut query)
+                .unwrap();
+                drop(term);
+                let output = std::fs::read_to_string(capture).unwrap();
+                assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+                assert_eq!(list.mode(), filter);
+                assert!(query.matches("", "", QUERY));
+                assert!(
+                    !query.matches("", "", "needleλxx"),
+                    "literal query must survive"
+                );
+                assert!(!output.contains(QUERY), "hidden query must not echo");
+                let newest = if filter == Filter::All { 15 } else { 14 };
+                let oldest = if group.is_some() { 2 } else { 0 };
+                let count: usize = match (group.is_some(), filter) {
+                    (true, Filter::All) => 12,
+                    (true, Filter::Unread) => 10,
+                    (false, Filter::All) => 14,
+                    (false, Filter::Unread) => 12,
+                };
+                let frames = output
+                    .split("---------------------------------------\r\n")
+                    .filter(|frame| frame.starts_with("[LOCAL "))
+                    .collect::<Vec<_>>();
+                if conversation {
+                    assert_eq!(frames.len(), 7, "F/Z must redraw the conversation");
+                    for (frame, index, position) in
+                        [(frames[2], oldest, 1), (frames[5], newest, count)]
+                    {
+                        assert!(frame.starts_with("[LOCAL CONVERSATION]"));
+                        assert!(frame.contains(&format!("> {:02} ", index + 1)));
+                        assert!(frame.contains(&format!(
+                            "Page {}/{}; selection {position}/{count}",
+                            (position - 1) / 2 + 1,
+                            count.div_ceil(2)
+                        )));
+                    }
+                    for (frame, index) in [(frames[3], oldest), (frames[6], newest)] {
+                        assert!(frame.starts_with("[LOCAL CORRESPONDENT INBOX]"));
+                        assert!(
+                            frame.contains(&format!("> {:02} ", index + 1)),
+                            "Back must highlight exact canonical record"
+                        );
+                    }
+                } else {
+                    assert_eq!(frames.len(), 5, "F/Z must redraw the inbox");
+                    for (frame, index, position) in [
+                        (frames[1], oldest, count),
+                        (frames[2], newest, 1),
+                        (frames[3], oldest, count),
+                        (frames[4], newest, 1),
+                    ] {
+                        assert!(frame.contains(&format!("> {:02} ", index + 1)));
+                        assert!(frame.contains(&format!(
+                            "Page {}/{}; selection {position}/{count}",
+                            (position - 1) / 6 + 1,
+                            count.div_ceil(6)
+                        )));
+                    }
+                }
+                assert_eq!(list.selected().unwrap().index, newest);
+                for frame in frames {
+                    assert!(frame.lines().count() <= 23);
+                    assert!(
+                        frame
+                            .lines()
+                            .all(|row| faction_terminal::text::width(row) <= 39)
+                    );
+                    assert!(frame.contains("[Up/Down J/K] [N/P] Pg [F/Z] First/Last"));
+                    assert!(frame.trim_end().ends_with("[B] Back"));
+                    if group.is_some() {
+                        assert!(frame.contains("Peer: bob@away.test\r\n"));
+                        assert!(
+                            frame.contains(if frame.starts_with("[LOCAL CONVERSATION]") {
+                                "D202 / "
+                            } else {
+                                "Device: 202\r\n"
+                            })
+                        );
+                        assert!(!frame.contains("synthetic record 1\r\n"));
+                        assert!(!frame.contains("synthetic record 2\r\n"));
+                    }
+                    if frame.starts_with("[LOCAL CONVERSATION]") {
+                        assert!(frame.contains(if filter == Filter::Unread {
+                            "/ Unread / Search"
+                        } else {
+                            "/ All / Search"
+                        }));
+                    } else {
+                        assert!(frame.contains("Local search active."));
+                        assert!(frame.contains(if filter == Filter::Unread {
+                            "Unread received;"
+                        } else {
+                            "All retained;"
+                        }));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn endpoint_selection_is_safe_for_empty_and_singleton_scopes() {
+    for size in [0, 1] {
+        let mut inbox = Inbox::new(entries(size));
+        let mut conversation = Conversation::new(&inbox);
+        for _ in 0..2 {
+            inbox.last();
+            conversation.last();
+            inbox.first();
+            conversation.first();
+            assert_eq!(
+                inbox.selected().map(|entry| entry.index),
+                (size == 1).then_some(0)
+            );
+            assert_eq!(conversation.selected(), inbox.selected());
+            assert_eq!(inbox.page(), if size == 0 { (0, 0) } else { (1, 1) });
+            assert_eq!(conversation.page(), inbox.page());
+            assert_eq!(inbox.visible().len(), size);
+            assert_eq!(conversation.visible().len(), size);
+        }
+    }
 }

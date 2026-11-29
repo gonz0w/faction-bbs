@@ -27,6 +27,8 @@ retained-device records, not a complete or current home-server inbox.
 
 - **Up/Down** or **K/J** moves the selection. Movement stops at either end.
 - **N/P** moves to the next or previous page.
+- **F/Z** selects the first or last eligible record in displayed order: newest
+  or oldest in the inbox. The current search, filter, account and device stay active.
 - **U** lists unread received messages; **A** returns to all retained records.
   If tracking is disabled, U reports unknown and keeps the all-records view.
 - **S** searches the current inbox. See [Search retained mail](#search-retained-mail).
@@ -112,10 +114,13 @@ truncation indicator shows when text continues; open the full record to read it.
 Classic and Unicode displays render message text inertly.
 
 Use **Up/Down** or **K/J** to select a message and **N/P** to change pages;
-movement stops at the ends. **Enter/O** opens the selected full record, where
+movement stops at the ends. **F/Z** selects the first or last eligible message:
+oldest or newest in this view. It keeps the current search, filter, account and
+device. **Enter/O** opens the selected full record, where
 existing explicit read and eligible online reply choices apply. On return, the
 same correspondent, filter and search remain active, with the original selection
-kept if still eligible. **B** returns to that correspondent inbox. An empty
+kept if still eligible. **B** returns to that correspondent inbox with the same
+canonical record selected, including after F/Z. An empty
 result cannot select a different correspondent.
 
 In an online conversation matching the current independently verified peer, **W**
