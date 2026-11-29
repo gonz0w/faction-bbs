@@ -74,6 +74,12 @@ impl Conversation {
             (self.position / PAGE + 1, self.entries.len().div_ceil(PAGE))
         }
     }
+    pub fn first(&mut self) {
+        self.position = 0;
+    }
+    pub fn last(&mut self) {
+        self.position = self.entries.len().saturating_sub(1);
+    }
     pub fn up(&mut self) {
         self.position = self.position.saturating_sub(1);
     }
