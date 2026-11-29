@@ -838,6 +838,28 @@ fn conversation_count_control_helper() {
     retained_search_controls(RetainedControls::Count);
 }
 
+#[test]
+fn inbox_search_cancel_preserves_view_and_discards_queued_enter() {
+    search_control_child("inbox_search_cancel_control_helper");
+}
+
+#[test]
+fn conversation_search_cancel_preserves_view_and_canonical_back() {
+    search_control_child("conversation_search_cancel_control_helper");
+}
+
+#[test]
+#[ignore = "owned subprocess helper for inbox search cancellation"]
+fn inbox_search_cancel_control_helper() {
+    retained_search_controls(RetainedControls::Cancel(false));
+}
+
+#[test]
+#[ignore = "owned subprocess helper for conversation search cancellation"]
+fn conversation_search_cancel_control_helper() {
+    retained_search_controls(RetainedControls::Cancel(true));
+}
+
 #[derive(Clone, Copy)]
 enum RetainedControls {
     Search(bool),
@@ -845,6 +867,7 @@ enum RetainedControls {
     Unread(bool),
     Filter,
     Count,
+    Cancel(bool),
 }
 
 fn retained_search_controls(controls: RetainedControls) {
@@ -852,7 +875,9 @@ fn retained_search_controls(controls: RetainedControls) {
         RetainedControls::Search(clear) => (clear, None, None),
         RetainedControls::Endpoints(conversation) => (true, Some(conversation), None),
         RetainedControls::Unread(conversation) => (true, None, Some(conversation)),
-        RetainedControls::Filter | RetainedControls::Count => (false, None, None),
+        RetainedControls::Filter | RetainedControls::Count | RetainedControls::Cancel(_) => {
+            (false, None, None)
+        }
     };
     use super::{LocalTerminal, Screen, inbox::Search, now};
     use faction_client::{
@@ -908,7 +933,10 @@ fn retained_search_controls(controls: RetainedControls) {
         (
             "bob@away.test",
             202,
-            if endpoints.is_some() || unread.is_some() {
+            if endpoints.is_some()
+                || unread.is_some()
+                || matches!(controls, RetainedControls::Cancel(_))
+            {
                 13
             } else {
                 5
@@ -989,6 +1017,15 @@ fn retained_search_controls(controls: RetainedControls) {
         .mark_read(3, vault.history().unwrap()[3].received_id().unwrap())
         .unwrap();
     let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    if let RetainedControls::Cancel(conversation) = controls {
+        let failures = retained_search_cancel_controls(&mut vault, &path, &root.0, conversation);
+        drop(vault);
+        let owned = root.0.clone();
+        drop(root);
+        assert!(!owned.exists(), "owned cancellation fixture teardown");
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        return;
+    }
     if browsing {
         browsing_failures.extend(retained_conversation_browsing_controls(
             &mut vault, &path, &root.0, controls, true,
@@ -1214,6 +1251,165 @@ fn retained_search_controls(controls: RetainedControls) {
     let owned = root.0.clone();
     drop(root);
     assert!(!owned.exists(), "owned fixture teardown");
+}
+
+// Observe the real prompt and a complete redraw before sending fresh navigation.
+// On the old reader Ctrl-G is rejected by Enter, so the driver also exits RED cleanly.
+fn retained_search_cancel_controls(
+    vault: &mut faction_client::mail_checkpoint::CheckpointVault,
+    path: &std::path::Path,
+    root: &std::path::Path,
+    conversation: bool,
+) -> Vec<String> {
+    use super::{LocalTerminal, Screen, inbox::Search};
+    use std::{
+        io::Write,
+        time::{Duration, Instant},
+    };
+    const QUERY: &str = "needleλ.*";
+    const PROMPT: &str = "Search (64 bytes; blank clears): ";
+    const REPLACEMENT: &str = "abandonedλreplacement";
+    const SEPARATOR: &str = "\r\n---------------------------------------\r\n";
+    let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    let mut failures = Vec::new();
+    for unicode in [false, true] {
+        for filter in [Filter::All, Filter::Unread] {
+            // Cover both global and exact-correspondent inbox cancellation.
+            let groups: &[Option<usize>] = if conversation {
+                &[Some(2)]
+            } else {
+                &[None, Some(2)]
+            };
+            for &group in groups {
+                let mut list = Inbox::new(Screen::inbox_group_entries(vault, group).unwrap());
+                assert!(list.filter(filter));
+                let mut query = Search::parse(QUERY.as_bytes()).unwrap();
+                list.search(Screen::inbox_matches(vault, &query).unwrap());
+                list.select_index(8);
+                let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+                let mut input = std::fs::File::from(master);
+                let saved = rustix::termios::tcgetattr(&slave).unwrap();
+                let mut raw = saved.clone();
+                raw.make_raw();
+                rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw)
+                    .unwrap();
+                let capture = root.join("cancel-output");
+                let mut term = LocalTerminal {
+                    input: slave.into(),
+                    output: std::fs::File::create(&capture).unwrap(),
+                    saved,
+                };
+                let driver_capture = capture.clone();
+                let reached = std::thread::scope(|scope| {
+                    let driver = scope.spawn(move || {
+                        let wait = |redraw: bool| {
+                            let deadline = Instant::now() + Duration::from_secs(3);
+                            loop {
+                                let output = std::fs::read_to_string(&driver_capture).unwrap();
+                                let ready = if redraw {
+                                    output.split_once(PROMPT).is_some_and(|(_, rest)| {
+                                        rest.contains(SEPARATOR) && rest.contains("[B] Back\r\n")
+                                    })
+                                } else {
+                                    output.contains(PROMPT)
+                                };
+                                if ready {
+                                    return true;
+                                }
+                                if Instant::now() >= deadline {
+                                    return false;
+                                }
+                                std::thread::sleep(Duration::from_millis(10));
+                            }
+                        };
+                        input
+                            .write_all(if conversation { b"tjs" } else { b"js" })
+                            .unwrap();
+                        let prompt = wait(false);
+                        if !prompt {
+                            input.write_all(&[3]).unwrap();
+                            return (false, input);
+                        }
+                        // One kernel write queues Enter behind Ctrl-G, never a fresh decision.
+                        input
+                            .write_all(format!("{REPLACEMENT}\x07\r").as_bytes())
+                            .unwrap();
+                        let redraw = wait(true);
+                        if !redraw {
+                            input.write_all(&[3]).unwrap();
+                            return (false, input);
+                        }
+                        input
+                            .write_all(if conversation { b"bb" } else { b"b" })
+                            .unwrap();
+                        (prompt && redraw, input)
+                    });
+                    Screen {
+                        term: &mut term,
+                        activity: Instant::now(),
+                        unicode,
+                    }
+                    .inbox_view(vault, false, None, group, &mut list, &mut query)
+                    .unwrap();
+                    driver.join().unwrap().0
+                });
+                drop(term);
+                let output = std::fs::read_to_string(&capture).unwrap();
+                let expected = if conversation { 9 } else { 7 };
+                let heading = if conversation {
+                    "[LOCAL CONVERSATION]"
+                } else if group.is_some() {
+                    "[LOCAL CORRESPONDENT INBOX]"
+                } else {
+                    "[LOCAL INBOX]"
+                };
+                let (prior, after) = output.split_once(PROMPT).unwrap();
+                let before_frame = prior.rsplit(SEPARATOR).next().unwrap();
+                let after_frame = after.split(SEPARATOR).nth(1).unwrap();
+                let before_draw = before_frame.split("\r\n[Ctrl-G]").next().unwrap();
+                // The added hint belongs immediately before the prompt, outside list rows.
+                let after_draw = after_frame.split("\r\n[Ctrl-G]").next().unwrap();
+                let frame_equal = before_draw.trim_end_matches(['\r', '\n'])
+                    == after_draw.trim_end_matches(['\r', '\n']);
+                let parent = output
+                    .rsplit(if group.is_some() {
+                        "[LOCAL CORRESPONDENT INBOX]"
+                    } else {
+                        "[LOCAL INBOX]"
+                    })
+                    .next()
+                    .unwrap();
+                let passed = reached
+                    && output
+                        .matches("Search cancelled; previous query kept.")
+                        .count()
+                        == 1
+                    && output.contains("[Ctrl-G] Cancel search")
+                    && !output.contains("Search rejected;")
+                    && !output.contains(QUERY)
+                    && !output.contains(REPLACEMENT)
+                    && !output.contains("[LOCAL INBOX RECORD]")
+                    && !output.contains("Type read to acknowledge locally")
+                    && query.active()
+                    && query.matches(QUERY, "", "")
+                    && !query.matches(REPLACEMENT, "", "")
+                    && list.mode() == filter
+                    && list.selected().is_some_and(|entry| entry.index == expected)
+                    && before_frame.starts_with(heading)
+                    && frame_equal
+                    && !before_frame.contains("Page 1/")
+                    && parent.contains(&format!("> {:02} ", expected + 1))
+                    && output
+                        .lines()
+                        .all(|row| faction_terminal::text::width(row) <= 39)
+                    && std::fs::read(path.join("mail.fkv")).unwrap() == canonical;
+                if !passed {
+                    failures.push(format!("cancel conversation={conversation} unicode={unicode} filter={filter:?} group={group:?}: reached={reached}, same frame={frame_equal}, selected={:?}, output={output:?}", list.selected()));
+                }
+            }
+        }
+    }
+    failures
 }
 
 // Reuse the real encrypted retained-search seed, terminal, and parent inbox path.

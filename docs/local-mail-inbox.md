@@ -67,6 +67,12 @@ rejected and leaves the previous search and selection intact. When a query is
 active, **L: Clear search** clears it. L has no effect when no query is active.
 You can also press S and then Enter with an empty prompt to clear it.
 
+At the hidden search prompt, press **Ctrl-G** to cancel the typed replacement.
+The previous search, filter, page and selection stay in place, including the
+current correspondent. The client shows a cancellation status and discards
+already queued prompt input, so a queued Enter does not open a record.
+Ctrl-C/D still locks the console.
+
 Search works with the current All or Unread filter and, inside a correspondent
 inbox, only that account and device. Results remain newest first, with the
 original record numbers and six entries per page. A new or cleared search
