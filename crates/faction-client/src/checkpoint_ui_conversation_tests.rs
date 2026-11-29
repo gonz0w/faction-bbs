@@ -1231,66 +1231,73 @@ fn retained_conversation_browsing_controls(
     let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
     // text, initial canonical index, conversation keys, final mode, selected index,
     // expected per-frame counts. Empty results still exercise U and A.
-    let scenarios: Vec<(&str, usize, &[u8], Filter, Option<usize>, &[&str])> =
-        if matches!(controls, RetainedControls::Count) {
-            vec![
-                (
-                    "",
-                    7,
-                    b"fznp",
-                    Filter::All,
-                    Some(4),
-                    &["4", "4", "4", "4", "4"],
-                ),
-                (QUERY, 7, b"fl", Filter::All, Some(7), &["2", "2", "4"]),
-                ("synthetic record 4", 3, b"", Filter::All, Some(3), &["0"]),
-                ("synthetic sent", 7, b"", Filter::All, Some(7), &["0"]),
-                ("absent", 7, b"", Filter::All, None, &["0"]),
-            ]
-        } else if tracked {
-            vec![
-                (QUERY, 7, b"u", Filter::Unread, Some(5), &["2", "2"]),
-                (
-                    QUERY,
-                    7,
-                    b"fUa",
-                    Filter::All,
-                    Some(2),
-                    &["2", "2", "2", "2"],
-                ),
-                (
-                    QUERY,
-                    2,
-                    b"jjUA",
-                    Filter::All,
-                    Some(5),
-                    &["2", "2", "2", "2", "2"],
-                ),
-                (QUERY, 3, b"uA", Filter::All, Some(5), &["2", "2", "2"]),
-                (
-                    "synthetic record 4",
-                    3,
-                    b"u",
-                    Filter::Unread,
-                    None,
-                    &["0", "0"],
-                ),
-                ("absent", 7, b"ua", Filter::All, None, &["0", "0", "0"]),
-            ]
-        } else {
-            vec![
-                (QUERY, 2, b"zuA", Filter::All, Some(7), &["unknown"; 4]),
-                (
-                    "synthetic sent",
-                    7,
-                    b"uA",
-                    Filter::All,
-                    Some(7),
-                    &["unknown"; 3],
-                ),
-                ("absent", 7, b"ua", Filter::All, None, &["unknown"; 3]),
-            ]
-        };
+    type Scenario<'a> = (
+        &'a str,
+        usize,
+        &'a [u8],
+        Filter,
+        Option<usize>,
+        &'a [&'a str],
+    );
+    let scenarios: Vec<Scenario<'_>> = if matches!(controls, RetainedControls::Count) {
+        vec![
+            (
+                "",
+                7,
+                b"fznp",
+                Filter::All,
+                Some(4),
+                &["4", "4", "4", "4", "4"],
+            ),
+            (QUERY, 7, b"fl", Filter::All, Some(7), &["2", "2", "4"]),
+            ("synthetic record 4", 3, b"", Filter::All, Some(3), &["0"]),
+            ("synthetic sent", 7, b"", Filter::All, Some(7), &["0"]),
+            ("absent", 7, b"", Filter::All, None, &["0"]),
+        ]
+    } else if tracked {
+        vec![
+            (QUERY, 7, b"u", Filter::Unread, Some(5), &["2", "2"]),
+            (
+                QUERY,
+                7,
+                b"fUa",
+                Filter::All,
+                Some(2),
+                &["2", "2", "2", "2"],
+            ),
+            (
+                QUERY,
+                2,
+                b"jjUA",
+                Filter::All,
+                Some(5),
+                &["2", "2", "2", "2", "2"],
+            ),
+            (QUERY, 3, b"uA", Filter::All, Some(5), &["2", "2", "2"]),
+            (
+                "synthetic record 4",
+                3,
+                b"u",
+                Filter::Unread,
+                None,
+                &["0", "0"],
+            ),
+            ("absent", 7, b"ua", Filter::All, None, &["0", "0", "0"]),
+        ]
+    } else {
+        vec![
+            (QUERY, 2, b"zuA", Filter::All, Some(7), &["unknown"; 4]),
+            (
+                "synthetic sent",
+                7,
+                b"uA",
+                Filter::All,
+                Some(7),
+                &["unknown"; 3],
+            ),
+            ("absent", 7, b"ua", Filter::All, None, &["unknown"; 3]),
+        ]
+    };
     let mut failures = Vec::new();
     for unicode in [false, true] {
         for &(text, initial, actions, mode, selected, counts) in &scenarios {
@@ -1377,12 +1384,12 @@ fn retained_conversation_browsing_controls(
                 }
             }
             let parent = output.rsplit("[LOCAL CORRESPONDENT INBOX]").next().unwrap();
-            if let Some(index) = selected {
-                if !parent.contains(&format!("> {:02} ", index + 1)) {
-                    failures.push(format!(
-                        "{context}: Back did not show canonical index {index}"
-                    ));
-                }
+            if let Some(index) = selected
+                && !parent.contains(&format!("> {:02} ", index + 1))
+            {
+                failures.push(format!(
+                    "{context}: Back did not show canonical index {index}"
+                ));
             }
             if matches!(controls, RetainedControls::Filter) && tracked && mode == Filter::Unread {
                 if !frames.last().unwrap().contains("D202 / Unread / Search") {
