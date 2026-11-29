@@ -57,6 +57,14 @@ impl Conversation {
     pub fn selected(&self) -> Option<Entry> {
         self.entries.get(self.position).copied()
     }
+    pub fn select_index(&mut self, index: usize) -> bool {
+        if let Some(position) = self.entries.iter().position(|e| e.index == index) {
+            self.position = position;
+            true
+        } else {
+            false
+        }
+    }
     pub fn position(&self) -> usize {
         self.position
     }

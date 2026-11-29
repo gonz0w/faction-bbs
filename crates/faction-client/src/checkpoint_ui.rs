@@ -206,6 +206,12 @@ impl Drop for LocalTerminal {
         let _ = self.print("\r\n");
     }
 }
+enum RecordInput {
+    Select(usize),
+    Reject,
+    Cancel,
+}
+
 enum SearchInput {
     Apply(inbox::Search),
     Reject,
@@ -405,6 +411,42 @@ impl Screen<'_> {
                         "only printable ASCII is accepted for local input",
                     ));
                 }
+            }
+        }
+    }
+    fn record_number(&mut self) -> io::Result<RecordInput> {
+        self.print("Record # (1-2 digits; blank cancels): ")?;
+        let mut digits = [0_u8; 2];
+        let mut len = 0;
+        let mut rejected = false;
+        loop {
+            match self.byte()? {
+                b'\r' | b'\n' => {
+                    // All queued bytes belong to the prompt, including a second
+                    // Enter. Discard them before record navigation can resume.
+                    rustix::termios::tcflush(
+                        &self.term.input,
+                        rustix::termios::QueueSelector::IFlush,
+                    )?;
+                    self.print("\r\n")?;
+                    let number = digits[..len]
+                        .iter()
+                        .fold(0, |n, digit| n * 10 + usize::from(digit - b'0'));
+                    return Ok(if rejected || (len != 0 && number == 0) {
+                        RecordInput::Reject
+                    } else if len == 0 {
+                        RecordInput::Cancel
+                    } else {
+                        RecordInput::Select(number - 1)
+                    });
+                }
+                8 | 127 => len = len.saturating_sub(1),
+                byte if byte.is_ascii_digit() && len < digits.len() => {
+                    digits[len] = byte;
+                    len += 1;
+                }
+                // Drain malformed or overlong input using fixed-size scratch.
+                _ => rejected = true,
             }
         }
     }
@@ -797,13 +839,14 @@ impl Screen<'_> {
             self.print("Device snapshot; no home refresh.\r\n")?;
             let (page, pages) = list.page();
             self.print(&format!(
-                "Page {page}/{pages}; selection {}/{}\r\n",
+                "Page {page}/{pages}; selection {}/{}{}\r\n",
                 if list.len() == 0 {
                     0
                 } else {
                     list.position() + 1
                 },
-                list.len()
+                list.len(),
+                if list.len() == 0 { "" } else { " [G] Go" }
             ))?;
             if unknown {
                 self.print("Unread unknown; tracking disabled.\r\n")?;
@@ -867,6 +910,18 @@ impl Screen<'_> {
                     Key::Hotkey(b'Z') => list.last(),
                     Key::Hotkey(b'D') => list.unread(true),
                     Key::Hotkey(b'H') => list.unread(false),
+                    Key::Hotkey(b'G') if list.len() != 0 => {
+                        match self.record_number()? {
+                            RecordInput::Select(index)
+                                if list.eligible().iter().any(|e| e.index == index) =>
+                            {
+                                list.select_index(index)
+                            }
+                            RecordInput::Cancel => {}
+                            _ => self.print("Record unavailable.\r\n")?,
+                        }
+                        decoder = Decoder::new();
+                    }
                     Key::Hotkey(b'U') => {
                         unknown = v.read_summary()?.unread.is_none();
                         if !unknown {
@@ -952,13 +1007,14 @@ impl Screen<'_> {
             ))?;
             let (page, pages) = model.page();
             self.print(&format!(
-                "Page {page}/{pages}; selection {}/{}\r\n",
+                "Page {page}/{pages}; selection {}/{}{}\r\n",
                 if model.len() == 0 {
                     0
                 } else {
                     model.position() + 1
                 },
-                model.len()
+                model.len(),
+                if model.len() == 0 { "" } else { " [G] Go" }
             ))?;
             let unread = if v.read_summary()?.unread.is_some() {
                 model.unread_count().to_string()
@@ -1030,6 +1086,14 @@ impl Screen<'_> {
                     Key::Hotkey(b'Z') => model.last(),
                     Key::Hotkey(b'D') => model.unread(true),
                     Key::Hotkey(b'H') => model.unread(false),
+                    Key::Hotkey(b'G') if model.len() != 0 => {
+                        match self.record_number()? {
+                            RecordInput::Select(index) if model.select_index(index) => {}
+                            RecordInput::Cancel => {}
+                            _ => self.print("Record unavailable.\r\n")?,
+                        }
+                        decoder = Decoder::new();
+                    }
                     Key::Hotkey(action @ (b'U' | b'A')) => {
                         let filter = if action == b'U' {
                             inbox::Filter::Unread
