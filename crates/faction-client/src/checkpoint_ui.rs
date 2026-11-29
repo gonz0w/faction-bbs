@@ -823,7 +823,7 @@ impl Screen<'_> {
                 self.print("[X] Home exchange\r\n")?;
             }
             self.print(if search.active() {
-                "[S] Search  [B] Back  [L] Clear search\r\n"
+                "[S] Search  [L] Clear search  [B] Back\r\n"
             } else {
                 "[S] Search  [B] Back\r\n"
             })?;
@@ -948,9 +948,12 @@ impl Screen<'_> {
                     self.unicode,
                 ))?;
             }
-            self.print(
-                "[Up/Down J/K] Select  [N/P] Page\r\n[Enter/O] Open  [S] Search  [B] Back\r\n",
-            )?;
+            self.print("[Up/Down J/K] Select  [N/P] Page\r\n")?;
+            self.print(if search.active() {
+                "[O] Open [S] Search [L] Clear search\r\n"
+            } else {
+                "[Enter/O] Open  [S] Search\r\n"
+            })?;
             #[cfg(feature = "network-mail")]
             let writing = online
                 && exchange.is_some_and(|exchange| {
@@ -975,21 +978,9 @@ impl Screen<'_> {
             }
             #[cfg(feature = "network-mail")]
             if writing {
-                self.print("[W] Write fresh text")?;
-                if search.active() {
-                    self.print("  ")?;
-                }
+                self.print("[W] Write fresh text  ")?;
             }
-            if search.active() {
-                self.print("[L] Clear search")?;
-            }
-            #[cfg(feature = "network-mail")]
-            let extra_hint = writing || search.active();
-            #[cfg(not(feature = "network-mail"))]
-            let extra_hint = search.active();
-            if extra_hint {
-                self.print("\r\n")?;
-            }
+            self.print("[B] Back\r\n")?;
             loop {
                 let Some(key) = decoder.feed(self.byte()?, Instant::now()) else {
                     continue;

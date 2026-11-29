@@ -962,6 +962,12 @@ fn retained_search_controls(clear: bool) {
                 let output = std::fs::read_to_string(&capture).unwrap();
                 assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
                 assert!(!output.contains(QUERY), "hidden query must not echo");
+                for row in output.lines().filter(|row| row.starts_with("[S] Search")) {
+                    assert!(
+                        row.ends_with("[B] Back"),
+                        "inbox return must finish the menu: {row}"
+                    );
+                }
                 let frames = output
                     .split("---------------------------------------\r\n")
                     .filter(|frame| frame.starts_with("[LOCAL CONVERSATION]"))
