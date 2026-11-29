@@ -933,7 +933,12 @@ impl Screen<'_> {
                 },
                 model.len()
             ))?;
-            self.print("Retained append order; no read change.\r\n")?;
+            let unread = if v.read_summary()?.unread.is_some() {
+                model.unread_count().to_string()
+            } else {
+                "unknown".into()
+            };
+            self.print(&format!("[U/A] Unread/All  Unread: {unread}\r\n"))?;
             if model.visible().is_empty() {
                 self.print("No eligible retained records.\r\n")?;
             }
@@ -998,6 +1003,24 @@ impl Screen<'_> {
                     Key::Hotkey(b'Z') => model.last(),
                     Key::Hotkey(b'D') => model.unread(true),
                     Key::Hotkey(b'H') => model.unread(false),
+                    Key::Hotkey(action @ (b'U' | b'A')) => {
+                        let filter = if action == b'U' {
+                            inbox::Filter::Unread
+                        } else {
+                            inbox::Filter::All
+                        };
+                        if filter == inbox::Filter::All || v.read_summary()?.unread.is_some() {
+                            let selected = model.selected();
+                            if list.filter(filter) {
+                                // Preserve the conversation's current canonical record;
+                                // filter's newest eligible fallback applies if hidden.
+                                if let Some(entry) = selected {
+                                    list.select_index(entry.index);
+                                }
+                                model = conversation::Conversation::new(list);
+                            }
+                        }
+                    }
                     Key::Hotkey(b'S') => {
                         if self.update_inbox_search(v, list, search, false)? {
                             model = conversation::Conversation::new(list);
