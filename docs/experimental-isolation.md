@@ -88,7 +88,10 @@ board and run directories retain their private owner permissions and persistent
 credential/pid locks. Export a stopped board before any separate deployment test.
 
 1. Build with `python3 tools/build_isolation.py --output-dir OUT --target-dir TARGET`
-   on NetBSD using the existing frozen vendor/toolchain setup. This builds only;
+   after reviewing the [native build storage preflight](../dev-docs/build-storage.md).
+   Build on NetBSD using the existing frozen vendor/toolchain setup. The preflight
+   refuses before compiler allocation when aggregate output or free-space bounds
+   fail. This builds only;
    it never installs privileges, policy or mounts. Native object content hashes
    enter Cargo's link argument so changing the initializer forces a relink.
 2. Root-review/install the profile binaries with the modes above, the setup tool
