@@ -44,6 +44,36 @@ fn fresh_secret_input_expiry_is_checked_before_waiting_without_renewal() {
 }
 #[test]
 fn fresh_review_collects_two_owned_new_secrets_after_explicit_consent() {
+    let before = rustix::process::getrlimit(rustix::process::Resource::Core);
+    // Vault allocation permanently disables this process's core limits. Keep
+    // native fixture work in a child, as the other checkpoint UI controls do.
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "checkpoint_ui::fresh_tests::fresh_review_consent_helper",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .output()
+        .unwrap();
+    let after = rustix::process::getrlimit(rustix::process::Resource::Core);
+    eprintln!("consent parent core: before={before:?}, after={after:?}");
+    assert_eq!(
+        (after.current, after.maximum),
+        (before.current, before.maximum)
+    );
+    let output = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && output.contains("1 passed; 0 failed"),
+        "owned consent helper did not run successfully: {output} {}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
+#[ignore = "owned subprocess helper, exercised by the fresh consent control"]
+fn fresh_review_consent_helper() {
     let mut random = [0; 16];
     getrandom::fill(&mut random).unwrap();
     let root = std::env::temp_dir()

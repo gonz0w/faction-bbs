@@ -249,6 +249,36 @@ fn fresh_same_child_pty_tls() {
         client_fixture(&root, mode.to_str().unwrap());
         return;
     }
+    let before = rustix::process::getrlimit(rustix::process::Resource::Core);
+    // Isolate the entire fixture, including native seeding in its coordinator.
+    // Python still enters this public test's owned-root dispatch above.
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "fresh_visit_tests::fresh_same_child_pty_tls_helper",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .output()
+        .unwrap();
+    let after = rustix::process::getrlimit(rustix::process::Resource::Core);
+    eprintln!("visit parent core: before={before:?}, after={after:?}");
+    assert_eq!(
+        (after.current, after.maximum),
+        (before.current, before.maximum)
+    );
+    let output = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && output.contains("1 passed; 0 failed"),
+        "owned visit helper did not run successfully: {output} {}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
+#[ignore = "owned subprocess helper, exercised by the fresh visit control"]
+fn fresh_same_child_pty_tls_helper() {
     let preserve = std::env::var_os("FACTION403_EVIDENCE_DIR").map(PathBuf::from);
     let parent = preserve
         .clone()
