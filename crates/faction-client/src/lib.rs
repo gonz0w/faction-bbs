@@ -20,6 +20,9 @@ mod network_checkpoint_tests;
 pub mod mail_network;
 
 #[cfg(feature = "network-mail")]
+pub mod mail_watch;
+
+#[cfg(feature = "network-mail")]
 pub mod mail_archive;
 
 #[cfg(feature = "network-mail")]

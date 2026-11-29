@@ -42,7 +42,7 @@ adapters provide an explanatory main-menu return; they do not perform the shared
 native handoff or decrypt private mail on the server.
 
 Existing [parked Files mail](local-unread-mail.md) and Files/SFTP controls remain
-available through their current workflow. This main-menu action adds no background
+available through their current workflow. The default manual action adds no background
 refresh, cached unlock, automatic acknowledgement, private live chat or encrypted
 attachments.
 It does not intercept a room draft, game, chat, transfer or terminal probe.
@@ -92,3 +92,62 @@ The handoff has a bounded budget of 64 consumed nonces per board connection.
 Exhaustion leaves ordinary BBS use available and explains that a new mail handoff
 is unavailable on that visit. Invalid/replayed/out-of-state controls fail closed.
 The [wire contract](../dev-docs/main-menu-mail.md) documents its exact scope.
+
+## Experimental fresh checks during a visit
+
+The separately enabled prototype can check your verified home while you continue
+the same BBS visit. It is off by default and has no production or NetBSD runtime
+qualification claim. Use a `network-mail` client with configured home-mail paths:
+
+```sh
+faction-client --boards /absolute/private/boards.toml --experimental-fresh-mail
+```
+
+The option works only with `--boards`. It cannot enable standalone mail or a
+direct `--profile` visit, and it is not saved in a profile or catalog.
+The sysop must also opt in through the existing owner-managed shared-service
+configuration:
+
+```toml
+experimental_mail_notices = true
+```
+
+The configuration default is false. Existing example configurations stay off.
+This enables a presentation handoff, not permission to unlock or check your mail.
+An older board keeps manual mail available and explains why Start is unavailable.
+
+Open Mail from the supported main-menu handoff and unlock the foreground console
+normally. **Z: Start fresh checks** appears only inside that unlocked local view.
+Review the actual home, verified peer/device and disclosed limits. Type `start`
+for final consent, then enter a fresh worker checkpoint passphrase and fresh home
+password through hidden input. The nonrenewing 120-second clock starts at that
+consent; password entry and setup consume its budget. The foreground vault locks
+before a worker independently unlocks and checks the reviewed binding. The board
+stays parked through admission. Network checks activate only after the validated
+return to that same connection.
+
+One worker can start at most four serial one-page archive checks. It retains
+unlocked keys and the home password in this process, and authenticated results can
+advance the encrypted archive cursor automatically. No send, read receipt,
+presence, key publication, attachment retrieval or automatic renewal is included.
+Earlier accepted entries remain if a later entry fails. These checks cannot prove
+that the home inbox or history is complete.
+
+Generic local status appears only at complete main-menu redraws. It can report
+newly retained mail, unknown unread state, a stale result, an error or stopping.
+It includes no body, correspondent or count, and sends no private status or
+consent back to the board. Drafts, games and partial input receive no timer overlay;
+a notice can remain unseen until a safe redraw. **N: Local notices** remains the
+separate stale-snapshot control and does not start or stop fresh checks.
+
+While a worker exists, **Ctrl-] then N** requests Stop silently. Without a worker
+those bytes retain their usual passthrough behavior. **Ctrl-] then B**, doubled
+Ctrl-], and other chords keep their existing behavior. Opening foreground Mail,
+leaving a board, expiry or an error also requests Stop. The owner stays alive
+across the board picker until the worker actually completes and is reaped.
+
+Stop is cooperative: blocked OS/native work can retain keys and the password
+beyond 120 seconds. **Stopping** or **lock unconfirmed** does not mean **Locked**.
+Foreground Mail remains unavailable until actual completion, then asks for a new
+manual unlock. You can continue ordinary board use while stopping. Home failure
+does not redial either connection or start a replacement worker.

@@ -2,6 +2,132 @@ use super::*;
 use faction_terminal::home_mail::{Frame, Request};
 const N: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "1123456789abcdef0123456789abcdef";
+#[test]
+fn notice_binding_is_default_off_offer_scoped_and_uses_existing_mail_authority() {
+    let mut f = Fixture::new();
+    let mut tty = Terminal::new(&mut f);
+    let c = tty.client.as_mut().unwrap();
+    c.mail_offer(&mut f.board, &Theme::default()).unwrap();
+    assert!(!String::from_utf8_lossy(&c.output).contains("FACTION-NOTICE1"));
+    c.state = State::Menu;
+    c.experimental_mail_notices = true;
+    c.output.clear();
+    c.mail_offer(&mut f.board, &Theme::default()).unwrap();
+    let text = String::from_utf8_lossy(&c.output);
+    assert!(text.contains("\x1b]7770;FACTION-NOTICE1;cap\x07\x1b]7770;FACTION-MAIL1;offer\x07"));
+    c.output.clear();
+    c.mail_line(
+        State::MailOffer,
+        &format!("@NOTICE1 back {N}"),
+        &mut f.board,
+        &Theme::default(),
+    )
+    .unwrap();
+    let text = String::from_utf8_lossy(&c.output);
+    assert!(text.starts_with(&format!(
+        "\x1b]7770;FACTION-NOTICE1;bound;{N}\x07\x1b]7770;FACTION-MAIL1;returned;{N}\x07"
+    )));
+    assert_eq!(text.matches("FACTION-NOTICE1;slot;").count(), 1);
+    assert!(text.contains(&format!("slot;{N};1\x07")));
+    c.output.clear();
+    c.menu(&Theme::default(), &mut f.board).unwrap();
+    assert!(String::from_utf8_lossy(&c.output).contains(&format!("slot;{N};2\x07")));
+    c.output.clear();
+    c.mail_offer(&mut f.board, &Theme::default()).unwrap();
+    c.mail_line(
+        State::MailOffer,
+        &format!("@MAIL1 back {OTHER}"),
+        &mut f.board,
+        &Theme::default(),
+    )
+    .unwrap();
+    assert!(!String::from_utf8_lossy(&c.output).contains("FACTION-NOTICE1;slot;"));
+}
+#[test]
+fn notice_slots_only_follow_complete_menu_paints_not_focus_or_partial_input() {
+    let mut f = Fixture::new();
+    let mut tty = Terminal::new(&mut f);
+    let mut theme = Theme::default();
+    theme.set_files_enabled(true).unwrap();
+    let c = tty.client.as_mut().unwrap();
+    let mut size = termios::tcgetwinsize(&c.tty).unwrap();
+    size.ws_row = 18;
+    size.ws_col = 40;
+    termios::tcsetwinsize(&c.tty, size).unwrap();
+    c.experimental_mail_notices = true;
+    c.mail_offer(&mut f.board, &theme).unwrap();
+    c.mail_line(
+        State::MailOffer,
+        &format!("@NOTICE1 back {N}"),
+        &mut f.board,
+        &theme,
+    )
+    .unwrap();
+    c.output.clear();
+    let (jobs, _receiver) = CredentialJobs::new();
+    tty.send(b"\x1b[B");
+    let c = tty.client.as_mut().unwrap();
+    c.input(&mut f.board, &jobs, &theme).unwrap();
+    assert!(!String::from_utf8_lossy(&c.output).contains("FACTION-NOTICE1;slot;"));
+    assert!(!String::from_utf8_lossy(&c.output).contains("\x1b[2J"));
+    let mut full = false;
+    for _ in 0..20 {
+        tty.client.as_mut().unwrap().output.clear();
+        tty.send(b"\x1b[B");
+        let c = tty.client.as_mut().unwrap();
+        c.input(&mut f.board, &jobs, &theme).unwrap();
+        let text = String::from_utf8_lossy(&c.output);
+        assert_eq!(
+            text.contains("\x1b[2J"),
+            text.contains("FACTION-NOTICE1;slot;")
+        );
+        full |= text.contains("\x1b[2J");
+    }
+    assert!(full);
+    let c = tty.client.as_mut().unwrap();
+    c.ansi = false;
+    c.output.clear();
+    tty.send(b"partial");
+    let c = tty.client.as_mut().unwrap();
+    c.input(&mut f.board, &jobs, &theme).unwrap();
+    assert_eq!(&*c.input, b"partial");
+    assert!(!String::from_utf8_lossy(&c.output).contains("FACTION-NOTICE1;slot;"));
+}
+#[test]
+fn notice_back_requires_current_capability_approval_and_matching_parked_nonce() {
+    for case in 0..4 {
+        let mut f = Fixture::new();
+        let mut tty = Terminal::new(&mut f);
+        let c = tty.client.as_mut().unwrap();
+        c.experimental_mail_notices = case != 0;
+        c.mail_offer(&mut f.board, &Theme::default()).unwrap();
+        if case == 1 {
+            f.board
+                .set_status(&f.owner, "member", Status::Revoked)
+                .unwrap();
+        }
+        let state = if case == 2 {
+            State::MailParked(OTHER.into())
+        } else {
+            State::MailOffer
+        };
+        if case == 3 {
+            c.mail_history.accept(N).unwrap();
+        }
+        c.output.clear();
+        assert!(
+            c.mail_line(
+                state,
+                &format!("@NOTICE1 back {N}"),
+                &mut f.board,
+                &Theme::default()
+            )
+            .is_err()
+        );
+        assert!(!String::from_utf8_lossy(&c.output).contains(";bound;"));
+        assert!(c.notice_binding.is_none());
+    }
+}
 struct Fixture {
     path: PathBuf,
     board: Board,

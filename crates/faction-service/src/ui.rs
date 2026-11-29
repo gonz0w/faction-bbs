@@ -112,8 +112,10 @@ impl Client {
             self.focus = menu.focus();
             self.queue("\x1b[?25l");
             self.queue(&self.capabilities.frame(&menu.render(), self.ansi));
+            self.menu_notice()?;
         } else {
             self.queue(&theme.plain_menu(sysop));
+            self.menu_notice()?;
             self.queue("Command (then Enter): ");
         }
         Ok(())
@@ -189,7 +191,8 @@ impl Client {
         Ok(())
     }
     fn focused<'a>(&self, theme: &'a Theme, sysop: bool) -> Menu<'a> {
-        let mut menu = Menu::with_columns(theme, sysop, self.dimensions.0);
+        let mut menu = Menu::with_columns(theme, sysop, self.dimensions.0)
+            .with_notice_row(self.notice_binding.is_some());
         menu.restore_focus(self.focus);
         menu
     }
@@ -238,6 +241,9 @@ impl Client {
         }
         if self.focus != previous {
             self.queue(&self.capabilities.frame(&menu.redraw(previous), self.ansi));
+            if menu.needs_full_redraw(previous) {
+                self.menu_notice()?;
+            }
         }
         Ok(false)
     }
@@ -515,7 +521,10 @@ impl Client {
         jobs: &CredentialJobs,
         theme: &Theme,
     ) -> faction_core::Result<()> {
-        if (text == "@MAIL1" || text.starts_with("@MAIL1 "))
+        if (text == "@MAIL1"
+            || text.starts_with("@MAIL1 ")
+            || text == "@NOTICE1"
+            || text.starts_with("@NOTICE1 "))
             && matches!(self.state, State::Menu | State::Files | State::NativeFiles)
         {
             self.close = true;

@@ -83,6 +83,24 @@ fn private_file(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 impl Settings {
+    /// Exact operational transport review, including preloaded CA and leaf pin.
+    /// Length prefixes bind complete fields without ambiguous concatenation.
+    pub(crate) fn transport_review_digest(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        digest.update(b"Faction receive-lease transport review v1\0");
+        for field in [
+            self.account.as_bytes(),
+            self.endpoint.to_string().as_bytes(),
+            self.domain.as_bytes(),
+            &self.ca,
+            &self.pin,
+        ] {
+            digest.update((field.len() as u64).to_be_bytes());
+            digest.update(field);
+        }
+        digest.finalize().into()
+    }
     pub fn load(path: &Path) -> io::Result<Self> {
         let bytes = private_file(path, 8192)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| invalid())?;
@@ -354,6 +372,28 @@ pub async fn cycle(
         .map_err(Error::Transport)?;
     exchange(vault, settings, &mut session, mode, ready).await
 }
+/// Receive-lease-only cooperative checks. Existing manual cycles continue
+/// unconditionally; the caller retains the lease/stop authority and runtime.
+pub(crate) async fn watch_cycle(
+    vault: &mut CheckpointVault,
+    settings: &Settings,
+    password: &str,
+    now: u64,
+    allowed: &impl Fn() -> bool,
+) -> Result<Report, Error> {
+    let ready = preflight(vault, settings, Mode::CatchUp, now)?;
+    if !allowed() {
+        return Err(Error::State);
+    }
+    let home = settings.transport(ready.device).map_err(Error::Transport)?;
+    if !allowed() {
+        return Err(Error::State);
+    }
+    let mut session = faction_xmpp::connect(&home, password)
+        .await
+        .map_err(Error::Transport)?;
+    catch_up_checked(vault, settings, &mut session, ready, allowed).await
+}
 // The capability can only be created after the transfer module validates an
 // actual authenticated committed-store response. Fresh peer discovery remains
 // mandatory on this separate bounded Session before releasing its exact wire.
@@ -385,6 +425,18 @@ async fn catch_up<C: Channel>(
     session: &mut C,
     ready: Ready,
 ) -> Result<Report, Error> {
+    catch_up_checked(vault, settings, session, ready, &|| true).await
+}
+async fn catch_up_checked<C: Channel>(
+    vault: &mut CheckpointVault,
+    settings: &Settings,
+    session: &mut C,
+    ready: Ready,
+    allowed: &impl Fn() -> bool,
+) -> Result<Report, Error> {
+    if !allowed() {
+        return Err(Error::State);
+    }
     let mut checkpoint = ready.archive.ok_or(Error::State)?;
     if backend(vault.archive_checkpoint(ready.clock.now()))? != checkpoint {
         return Err(Error::State);
@@ -426,6 +478,11 @@ async fn catch_up<C: Channel>(
                 backend(vault.archive_checkpoint(ready.clock.now()))?;
                 let mut report = Report::default();
                 for entry in entries {
+                    // An already-started atomic commit can finish late. Do not
+                    // begin another after observing lease expiry or local Stop.
+                    if !allowed() {
+                        return Err(Error::State);
+                    }
                     let receipt = backend(vault.receive_archive(
                         &checkpoint,
                         &entry.id,
@@ -650,6 +707,7 @@ async fn exchange_ready<C: Channel>(
 mod tests {
     mod foreground;
     mod foreground_recovery;
+    mod watch;
 
     use super::*;
     use std::{

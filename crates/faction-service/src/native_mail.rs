@@ -72,6 +72,8 @@ impl Client {
         if !matches!(self.state, State::Menu) {
             return Err(Error::Denied);
         }
+        self.notice_offer = false;
+        self.notice_binding = None;
         if !self.mail_history.can_offer() {
             self.queue("Mail handoff unavailable for this visit; return to the main menu.\n");
             return self.menu(theme, board);
@@ -84,6 +86,15 @@ impl Client {
         self.prompt_started = Instant::now();
         self.queue("Private home mail opens on your device with the native client.\nOrdinary SSH: press Enter or type back to return to the main menu.\n");
         if self.ansi || self.native_text_hint {
+            if self.experimental_mail_notices {
+                self.queue(
+                    &faction_terminal::notice::encode_frame(
+                        &faction_terminal::notice::Frame::Capability,
+                    )
+                    .map_err(Error::Invalid)?,
+                );
+                self.notice_offer = true;
+            }
             self.mail_frame(frame)?;
         }
         Ok(())
@@ -96,6 +107,22 @@ impl Client {
         theme: &Theme,
     ) -> faction_core::Result<()> {
         self.approved(board)?;
+        let negotiated = line == "@NOTICE1" || line.starts_with("@NOTICE1 ");
+        let back;
+        let line = if negotiated {
+            if !self.experimental_mail_notices || !self.notice_offer {
+                self.close = true;
+                return Err(Error::Denied);
+            }
+            let nonce = faction_terminal::notice::parse_back(line).map_err(|_| {
+                self.close = true;
+                Error::Denied
+            })?;
+            back = home_mail::encode_request(&Request::Back(nonce)).map_err(Error::Invalid)?;
+            back.as_str()
+        } else {
+            line
+        };
         if matches!(state, State::MailOffer)
             && let Ok(Request::Park(n) | Request::Back(n)) = home_mail::parse_request(line)
             && let Err(e) = self.mail_history.accept(&n)
@@ -115,10 +142,42 @@ impl Client {
         self.input.clear();
         self.decoder = Decoder::new();
         if let Some(frame) = frame {
+            if let Frame::Returned(nonce) = &frame {
+                self.notice_offer = false;
+                self.notice_binding = if negotiated {
+                    Some((nonce.clone(), 0))
+                } else {
+                    None
+                };
+                if negotiated {
+                    self.queue(
+                        &faction_terminal::notice::encode_frame(
+                            &faction_terminal::notice::Frame::Bound(nonce.clone()),
+                        )
+                        .map_err(Error::Invalid)?,
+                    );
+                }
+            }
             self.mail_frame(frame)?;
         }
         if matches!(self.state, State::Menu) {
             self.menu(theme, board)?;
+        }
+        Ok(())
+    }
+    /// Called only after an eligible complete main-menu construction.
+    pub(super) fn menu_notice(&mut self) -> faction_core::Result<()> {
+        if let Some((nonce, sequence)) = &mut self.notice_binding {
+            *sequence = sequence.checked_add(1).ok_or(Error::Denied)?;
+            let frame = faction_terminal::notice::encode_frame(
+                &faction_terminal::notice::Frame::Slot(nonce.clone(), *sequence),
+            )
+            .map_err(Error::Invalid)?;
+            if self.ansi {
+                self.queue(&format!("\x1b[s\x1b[1;1H{frame}\x1b[u"));
+            } else {
+                self.queue(&format!("{frame}\n"));
+            }
         }
         Ok(())
     }

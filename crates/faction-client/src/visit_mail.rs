@@ -5,6 +5,90 @@ pub(super) struct Home<'a> {
     pub unicode: bool,
     pub provider_profile: Option<&'a std::path::Path>,
 }
+/// Process-local owner survives board sessions and picker transitions. A Stop
+/// flag never frees the foreground vault slot; only actual completion and reap do.
+#[cfg(feature = "network-mail")]
+#[derive(Default)]
+pub(super) struct FreshChecks {
+    worker: Option<faction_client::mail_watch::WatchController>,
+    latest: Option<faction_client::mail_watch::Snapshot>,
+}
+#[cfg(feature = "network-mail")]
+impl FreshChecks {
+    pub fn poll(&mut self) {
+        if let Some(worker) = &mut self.worker {
+            self.latest = Some(worker.snapshot());
+            if let Some(final_state) = worker.reap() {
+                self.latest = Some(final_state);
+                self.worker = None;
+            }
+        }
+    }
+    pub fn start(
+        &mut self,
+        request: faction_client::mail_watch::StartRequest,
+    ) -> std::io::Result<()> {
+        self.poll();
+        if self.worker.is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "previous fresh worker has not completed",
+            ));
+        }
+        self.worker = Some(faction_client::mail_watch::WatchController::start(request)?);
+        self.poll();
+        Ok(())
+    }
+    pub fn ready(&mut self) -> bool {
+        self.poll();
+        self.latest
+            .is_some_and(|s| s.status == faction_client::mail_watch::Status::Ready)
+            && self.worker.is_some()
+    }
+    pub fn activate(&mut self) -> std::io::Result<()> {
+        self.worker
+            .as_mut()
+            .ok_or_else(|| std::io::Error::other("fresh worker unavailable"))?
+            .activate()
+            .map_err(|_| std::io::Error::other("fresh authorization expired before return"))
+    }
+    pub fn stop(&self, reason: faction_client::mail_watch::StopReason) {
+        if let Some(worker) = &self.worker {
+            worker.request_stop(reason);
+        }
+    }
+    pub fn alive(&mut self) -> bool {
+        self.poll();
+        self.worker.as_ref().is_some_and(|worker| worker.is_alive())
+    }
+    pub fn blocks_foreground(&mut self) -> bool {
+        self.poll();
+        self.worker.is_some()
+    }
+    pub fn notice(&self) -> crate::transport::LocalNotice {
+        use crate::transport::LocalNotice;
+        use faction_client::mail_watch::Status;
+        let Some(state) = self.latest else {
+            return LocalNotice::Unknown;
+        };
+        if state.status == Status::Stopping {
+            return LocalNotice::Stopping;
+        }
+        if state.error.is_some() {
+            return LocalNotice::Error;
+        }
+        if state.summary.is_none_or(|summary| summary.unread.is_none()) {
+            return LocalNotice::Unknown;
+        }
+        if state.status == Status::Finished {
+            return LocalNotice::Stale;
+        }
+        if state.newly_retained > 0 {
+            return LocalNotice::NewlyRetained;
+        }
+        LocalNotice::Stale
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Counts {
     pub unread: Option<usize>,
@@ -21,6 +105,7 @@ pub(super) struct VisitMail {
     configured: bool,
     notices: bool,
     snapshot: Option<Counts>,
+    background_owned: bool,
 }
 impl VisitMail {
     pub fn new(configured: bool) -> Self {
@@ -31,6 +116,10 @@ impl VisitMail {
     }
     pub fn configured(&self) -> bool {
         self.configured
+    }
+    #[cfg(any(feature = "network-mail", test))]
+    pub fn background_owned(&mut self, owned: bool) {
+        self.background_owned = owned;
     }
     pub fn toggle(&mut self) {
         if self.configured {
@@ -54,7 +143,11 @@ impl VisitMail {
             NoticeContext::MainMenu => 'O',
             NoticeContext::Files => 'E',
         };
-        Some(if !self.notices {
+        Some(if self.notices && self.background_owned {
+            format!(
+                "LOCAL MAIL / LOCK UNCONFIRMED\r\nFresh checks may still hold keys.\r\n{open} stops checks before fresh unlock.\r\n"
+            )
+        } else if !self.notices {
             format!("LOCAL MAIL: notices off. {open} opens mail.\r\n")
         } else if let Some(counts) = self.snapshot {
             let status = counts.unread.map_or_else(
@@ -75,6 +168,30 @@ impl VisitMail {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn background_owner_never_claims_locked_in_either_legacy_view() {
+        let mut visit = VisitMail::new(true);
+        visit.toggle();
+        visit.record(Some(Counts {
+            unread: Some(1),
+            retained: 2,
+            pending: 1,
+        }));
+        for context in [NoticeContext::MainMenu, NoticeContext::Files] {
+            assert!(visit.notice(context).unwrap().contains("LOCKED"));
+        }
+        visit.background_owned(true);
+        for context in [NoticeContext::MainMenu, NoticeContext::Files] {
+            let text = visit.notice(context).unwrap();
+            assert!(!text.contains("LOCKED"));
+            assert!(text.contains("LOCK UNCONFIRMED"));
+            assert!(text.lines().all(|line| line.len() <= 39));
+        }
+        visit.background_owned(false);
+        for context in [NoticeContext::MainMenu, NoticeContext::Files] {
+            assert!(visit.notice(context).unwrap().contains("LOCKED"));
+        }
+    }
     #[test]
     fn notices_fit_the_compact_terminal_without_control_payloads() {
         let mut visit = VisitMail::new(true);
