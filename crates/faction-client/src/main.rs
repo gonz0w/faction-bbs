@@ -10,6 +10,9 @@ mod device_provider_setup;
 mod launcher;
 mod mail_ui;
 use faction_client::{mail_data, mail_vault};
+#[cfg(all(test, feature = "network-mail"))]
+#[path = "fresh_visit_tests.rs"]
+mod fresh_visit_tests;
 mod passport;
 mod passport_data;
 mod passport_store;
@@ -39,6 +42,12 @@ struct Terminal {
     output: File,
     saved: Termios,
     graphics: bool,
+}
+#[derive(Clone, Copy)]
+struct VisitOptions {
+    graphics: bool,
+    boards: bool,
+    experimental: bool,
 }
 impl Drop for Terminal {
     fn drop(&mut self) {
@@ -432,10 +441,13 @@ fn file_menu(
     travel: &Travel,
     visit: &mut visit_mail::VisitMail,
     #[cfg(feature = "network-mail")] home: Option<&visit_mail::Home<'_>>,
+    #[cfg(feature = "network-mail")] fresh: &mut visit_mail::FreshChecks,
 ) -> io::Result<()> {
     let mut after = String::new();
     let mut last_area = String::new();
     while r.native {
+        #[cfg(feature = "network-mail")]
+        visit.background_owned(fresh.blocks_foreground());
         let choice = t.choice(visit)?;
         if choice == b'N' && visit.configured() {
             visit.toggle();
@@ -443,7 +455,7 @@ fn file_menu(
         }
         #[cfg(feature = "network-mail")]
         if choice == b'E' && visit.configured() {
-            parked_mail(t, r, home.ok_or_else(invalid)?, visit)?;
+            parked_mail(t, r, home.ok_or_else(invalid)?, visit, fresh)?;
             continue;
         }
         if choice == b'B' {
@@ -544,6 +556,7 @@ fn parked_mail(
     r: &mut Remote,
     home: &visit_mail::Home<'_>,
     visit: &mut visit_mail::VisitMail,
+    fresh: &mut visit_mail::FreshChecks,
 ) -> io::Result<()> {
     termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
     let confirmation = t.line(
@@ -557,6 +570,11 @@ fn parked_mail(
         Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(()),
         Err(e) => return Err(e),
     }
+    fresh.stop(faction_client::mail_watch::StopReason::ForegroundEntry);
+    if fresh.blocks_foreground() {
+        t.print("Fresh checks stopping; Mail stays unavailable\r\nuntil the worker actually completes.\r\n")?;
+        return Ok(());
+    }
     // Complete a bounded authenticated RPC before the private view. No remote
     // pump/render/send runs during run_online_with_status; the existing PTY
     // provides bounded backpressure, and the peer may disconnect while parked.
@@ -564,7 +582,7 @@ fn parked_mail(
         r.native = false;
         return Err(e);
     }
-    private_mail_console(t, home, visit, "Enter to return to local Files: ")?;
+    private_mail_console(t, home, visit, "Enter to return to local Files: ", None)?;
     // Discard unsolicited remote text only through the existing bounded RPC
     // parser; stale/forged frames, revoked approval and EOF fail closed.
     if let Err(e) = r.rpc(&["areas", "0"]) {
@@ -581,21 +599,38 @@ fn private_mail_console(
     home: &visit_mail::Home<'_>,
     visit: &mut visit_mail::VisitMail,
     return_prompt: &str,
-) -> io::Result<()> {
+    fresh: Option<bool>,
+) -> io::Result<Option<faction_client::mail_watch::StartRequest>> {
     if t.graphics {
         faction_terminal::graphics::cleanup(&mut t.output);
     }
     t.print("\x1b[2J\x1b[H")?;
     termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
-    let result = if home.provider_profile.is_some() {
+    let result = if let Some(supported) = fresh {
+        checkpoint_ui::run_online_for_visit(
+            &home.paths.store,
+            &home.paths.config,
+            home.unicode,
+            home.provider_profile,
+            supported,
+        )
+    } else if home.provider_profile.is_some() {
         checkpoint_ui::run_online_with_status_and_provider(
             &home.paths.store,
             &home.paths.config,
             home.unicode,
             home.provider_profile,
         )
+        .map(|summary| checkpoint_ui::VisitResult {
+            summary,
+            start: None,
+        })
     } else {
         checkpoint_ui::run_online_with_status(&home.paths.store, &home.paths.config, home.unicode)
+            .map(|summary| checkpoint_ui::VisitResult {
+                summary,
+                start: None,
+            })
     };
     // The console has dropped its vault, secrets and terminal guard before
     // clearing or reading the board again. Scrollback is not erased.
@@ -605,31 +640,73 @@ fn private_mail_console(
         result
             .as_ref()
             .ok()
-            .and_then(|summary| summary.as_ref())
+            .and_then(|result| result.summary.as_ref())
             .map(|summary| visit_mail::Counts {
                 unread: summary.unread,
                 retained: summary.retained,
                 pending: summary.pending,
             }),
     );
-    if let Err(error) = result
-        && error.kind() != io::ErrorKind::Interrupted
-    {
-        t.print("Home mail locked; local operation stopped.\r\n")?;
-        if let Err(error) = t.line(return_prompt, 0)
-            && error.kind() != io::ErrorKind::Interrupted
-        {
-            return Err(error);
+    let start = match result {
+        Ok(result) => result.start,
+        Err(error) => {
+            if error.kind() != io::ErrorKind::Interrupted {
+                t.print("Home mail locked; local operation stopped.\r\n")?;
+                if let Err(error) = t.line(return_prompt, 0)
+                    && error.kind() != io::ErrorKind::Interrupted
+                {
+                    return Err(error);
+                }
+            }
+            None
+        }
+    };
+    termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
+    Ok(start)
+}
+#[cfg(feature = "network-mail")]
+fn admit_fresh(
+    t: &mut Terminal,
+    r: &mut Remote,
+    fresh: &mut visit_mail::FreshChecks,
+    request: faction_client::mail_watch::StartRequest,
+) -> io::Result<bool> {
+    use faction_client::mail_watch::StopReason;
+    let deadline = request.consent_at + Duration::from_secs(120);
+    // The private console returned only after its vault and terminal guard died.
+    if fresh.start(request).is_err() {
+        t.print("Fresh checks could not start; manual mail remains.\r\n")?;
+        return Ok(false);
+    }
+    loop {
+        fresh.poll();
+        if fresh.ready() {
+            return Ok(true);
+        }
+        if !fresh.blocks_foreground() {
+            return Ok(false);
+        }
+        if Instant::now() >= deadline {
+            fresh.stop(StopReason::Expired);
+            return Ok(false);
+        }
+        if r.child.try_wait()?.is_some() {
+            fresh.stop(StopReason::Departure);
+            return Ok(false);
+        }
+        if t.ready(25)? && matches!(t.byte()?, 3 | 4) {
+            fresh.stop(StopReason::LocalStop);
+            return Ok(false);
         }
     }
-    termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
-    Ok(())
 }
 fn main_menu_mail(
     t: &mut Terminal,
     r: &mut Remote,
     visit: &mut visit_mail::VisitMail,
     #[cfg(feature = "network-mail")] home: Option<&visit_mail::Home<'_>>,
+    #[cfg(feature = "network-mail")] fresh: &mut visit_mail::FreshChecks,
+    experimental: bool,
 ) -> io::Result<()> {
     use faction_terminal::home_mail::Request;
     r.reset_mail_boundary();
@@ -641,8 +718,12 @@ fn main_menu_mail(
     let configured = home.is_some();
     #[cfg(not(feature = "network-mail"))]
     let configured = false;
+    #[cfg(feature = "network-mail")]
+    let mut activate = false;
     let mut open = false;
     if configured {
+        #[cfg(feature = "network-mail")]
+        visit.background_owned(fresh.blocks_foreground());
         open = t.mail_choice(visit)? == b'O';
         termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
         if open {
@@ -674,12 +755,23 @@ fn main_menu_mail(
     if open {
         r.mail_exchange(&Request::Park(nonce.clone()))?;
         #[cfg(feature = "network-mail")]
-        private_mail_console(
-            t,
-            home.ok_or_else(invalid)?,
-            visit,
-            "Enter to return to the board: ",
-        )?;
+        {
+            fresh.stop(faction_client::mail_watch::StopReason::ForegroundEntry);
+            if fresh.blocks_foreground() {
+                t.print("Fresh checks stopping; Mail unavailable until\r\nactual worker completion. Returning to board.\r\n")?;
+            } else if let Some(request) = private_mail_console(
+                t,
+                home.ok_or_else(invalid)?,
+                visit,
+                "Enter to return to the board: ",
+                experimental.then(|| r.notice_supported()),
+            )? {
+                if !experimental || !r.notice_supported() {
+                    return Err(invalid());
+                }
+                activate = admit_fresh(t, r, fresh, request)?;
+            }
+        }
     }
     #[cfg(not(feature = "network-mail"))]
     let _ = visit;
@@ -687,7 +779,20 @@ fn main_menu_mail(
     // queued remote text, then validate current board authority before resuming.
     t.print("\x1b[2J\x1b[H")?;
     termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
-    r.mail_exchange(&Request::Back(nonce))
+    #[cfg(feature = "network-mail")]
+    r.set_notice_status(fresh.notice());
+    let result = r.mail_exchange(&Request::Back(nonce));
+    #[cfg(feature = "network-mail")]
+    if activate {
+        if result.is_err() {
+            fresh.stop(faction_client::mail_watch::StopReason::Departure);
+        } else if fresh.activate().is_err() {
+            fresh.stop(faction_client::mail_watch::StopReason::Expired);
+        }
+    }
+    #[cfg(not(feature = "network-mail"))]
+    let _ = experimental;
+    result
 }
 // Only the local command line selects this path. Parsing never reads credentials.
 fn provider_option(args: &[String]) -> io::Result<(Vec<String>, Option<PathBuf>)> {
@@ -734,6 +839,36 @@ fn provider_option(args: &[String]) -> io::Result<(Vec<String>, Option<PathBuf>)
     }
     Ok((kept, selected))
 }
+// Local invocation only; no catalog/profile/environment flag can enable it.
+fn fresh_option(args: &[String]) -> io::Result<(Vec<String>, bool)> {
+    let mut kept = Vec::new();
+    let mut enabled = false;
+    for arg in args {
+        if arg == "--experimental-fresh-mail" {
+            if enabled || args.first().is_none_or(|s| s != "--boards") {
+                return Err(invalid());
+            }
+            if !cfg!(feature = "network-mail") {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "fresh checks require a network-mail build",
+                ));
+            }
+            enabled = true;
+        } else {
+            kept.push(arg.clone());
+        }
+    }
+    Ok((kept, enabled))
+}
+fn fresh_home_guard(enabled: bool, home: bool) -> io::Result<()> {
+    if enabled && !home {
+        return Err(io::Error::other(
+            "experimental fresh checks require configured home mail",
+        ));
+    }
+    Ok(())
+}
 fn run() -> io::Result<()> {
     let original = std::env::args().skip(1).collect::<Vec<_>>();
     if original.first().is_some_and(|s| {
@@ -754,7 +889,8 @@ fn run() -> io::Result<()> {
             "offline preparation requires an explicit device-provider build",
         ));
     }
-    let (args, provider_profile) = provider_option(&original)?;
+    let (selected, experimental) = fresh_option(&original)?;
+    let (args, provider_profile) = provider_option(&selected)?;
     #[cfg(not(feature = "network-mail"))]
     let _ = provider_profile;
     if args.first().is_some_and(|s| s == "--passport-store") {
@@ -835,6 +971,13 @@ fn run() -> io::Result<()> {
     } else {
         None
     };
+    #[cfg(feature = "network-mail")]
+    fresh_home_guard(
+        experimental,
+        catalog.as_ref().is_some_and(|c| c.home_mail.is_some()),
+    )?;
+    #[cfg(not(feature = "network-mail"))]
+    fresh_home_guard(experimental, false)?;
     let profile = if catalog.is_none() {
         Some(Profile::load(Path::new(&args[1]))?)
     } else {
@@ -846,15 +989,22 @@ fn run() -> io::Result<()> {
         return Err(io::Error::other("use a terminal from 40x18 to 240x100"));
     }
     let graphics = kitty && t.probe_graphics()?;
+    #[cfg(feature = "network-mail")]
+    let mut fresh = visit_mail::FreshChecks::default();
     if let Some(p) = profile {
         return session(
             &mut t,
             &p,
-            graphics,
-            false,
+            VisitOptions {
+                graphics,
+                boards: false,
+                experimental: false,
+            },
             &travel,
             #[cfg(feature = "network-mail")]
             None,
+            #[cfg(feature = "network-mail")]
+            &mut fresh,
         )
         .map(|_| ());
     }
@@ -867,6 +1017,8 @@ fn run() -> io::Result<()> {
     });
     let mut last = 0;
     loop {
+        #[cfg(feature = "network-mail")]
+        fresh.poll();
         let i = match launcher::choose(&mut t, &catalog, last)? {
             launcher::Destination::Quit => break,
             launcher::Destination::Board(i) => i,
@@ -905,6 +1057,12 @@ fn run() -> io::Result<()> {
                 #[cfg(feature = "network-mail")]
                 {
                     last = selected;
+                    fresh.stop(faction_client::mail_watch::StopReason::ForegroundEntry);
+                    if fresh.blocks_foreground() {
+                        t.print("Fresh checks stopping; Mail is unavailable\r\nuntil actual worker completion.\r\n")?;
+                        t.line("Enter to return to local Boards: ", 0)?;
+                        continue;
+                    }
                     // Trusted local picker only, between visits: no Remote/SSH child.
                     let home = catalog.home_mail.as_ref().ok_or_else(invalid)?;
                     let result = checkpoint_ui::run_online_with_provider(
@@ -976,12 +1134,19 @@ fn run() -> io::Result<()> {
             let result = session(
                 &mut t,
                 &p,
-                graphics && !travel.compact,
-                true,
+                VisitOptions {
+                    graphics: graphics && !travel.compact,
+                    boards: true,
+                    experimental,
+                },
                 &travel,
                 #[cfg(feature = "network-mail")]
                 home.as_ref(),
+                #[cfg(feature = "network-mail")]
+                &mut fresh,
             );
+            #[cfg(feature = "network-mail")]
+            fresh.stop(faction_client::mail_watch::StopReason::Departure);
             if graphics {
                 faction_terminal::graphics::cleanup(&mut t.output);
             }
@@ -1001,175 +1166,248 @@ fn run() -> io::Result<()> {
         termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
         t.line("Enter to return to local Boards: ", 0)?;
     }
+    #[cfg(feature = "network-mail")]
+    fresh.stop(faction_client::mail_watch::StopReason::Departure);
     Ok(())
 }
 fn session(
     t: &mut Terminal,
     p: &Profile,
-    graphics: bool,
-    boards: bool,
+    options: VisitOptions,
     travel: &Travel,
     #[cfg(feature = "network-mail")] home: Option<&visit_mail::Home<'_>>,
+    #[cfg(feature = "network-mail")] fresh: &mut visit_mail::FreshChecks,
 ) -> io::Result<()> {
-    #[cfg(feature = "network-mail")]
-    let mut visit = visit_mail::VisitMail::new(home.is_some());
-    #[cfg(not(feature = "network-mail"))]
-    let mut visit = visit_mail::VisitMail::new(false);
-    let mut size = termios::tcgetwinsize(&t.input)?;
+    let size = termios::tcgetwinsize(&t.input)?;
     if !(18..=100).contains(&size.ws_row) || !(40..=240).contains(&size.ws_col) {
         return Err(io::Error::other("use a terminal from 40x18 to 240x100"));
     }
-    let mut local_keys = launcher::Keys::default();
-    t.print(&format!("LOCAL TRAVEL: {}\r\n", travel.summary()))?;
-    let mut r = Remote::start(p, size.ws_row, size.ws_col, travel.compact)?;
-    r.filter.graphics.enabled = graphics;
-    let mut handshake = None;
-    loop {
-        if boards && let Some(byte) = local_keys.expired(Instant::now()) {
-            r.send(&[byte])?;
+    let remote = Remote::start(p, size.ws_row, size.ws_col, travel.compact)?;
+    session_with_remote(
+        t,
+        p,
+        options,
+        travel,
+        #[cfg(feature = "network-mail")]
+        home,
+        #[cfg(feature = "network-mail")]
+        fresh,
+        remote,
+    )
+}
+fn session_with_remote(
+    t: &mut Terminal,
+    p: &Profile,
+    options: VisitOptions,
+    travel: &Travel,
+    #[cfg(feature = "network-mail")] home: Option<&visit_mail::Home<'_>>,
+    #[cfg(feature = "network-mail")] fresh: &mut visit_mail::FreshChecks,
+    mut r: Remote,
+) -> io::Result<()> {
+    let VisitOptions {
+        graphics,
+        boards,
+        experimental,
+    } = options;
+    let result = (|| {
+        #[cfg(feature = "network-mail")]
+        let mut visit = visit_mail::VisitMail::new(home.is_some());
+        #[cfg(not(feature = "network-mail"))]
+        let mut visit = visit_mail::VisitMail::new(false);
+        let mut size = termios::tcgetwinsize(&t.input)?;
+        if !(18..=100).contains(&size.ws_row) || !(40..=240).contains(&size.ws_col) {
+            return Err(io::Error::other("use a terminal from 40x18 to 240x100"));
         }
-        if r.filter.graphics.expired(Instant::now()) {
-            return Err(io::Error::other("graphics transfer timeout"));
+        let mut local_keys = launcher::Keys::default();
+        t.print(&format!("LOCAL TRAVEL: {}\r\n", travel.summary()))?;
+        if experimental {
+            r.enable_notices();
         }
-        if r.native {
-            file_menu(
-                t,
-                &mut r,
-                p,
-                travel,
-                &mut visit,
-                #[cfg(feature = "network-mail")]
-                home,
-            )?;
-        }
-        if !r.output.is_empty() {
-            faction_terminal::graphics::write_tty(
-                &mut t.output,
-                &std::mem::take(&mut r.output),
-                Instant::now() + Duration::from_secs(5),
-            )?;
-        }
-        let mut fds = [
-            PollFd::new(&r.pty, PollFlags::IN),
-            PollFd::new(&t.input, PollFlags::IN),
-        ];
-        let ts = Timespec {
-            tv_sec: 0,
-            tv_nsec: 100_000_000,
-        };
-        poll(&mut fds, Some(&ts))?;
-        let peer = fds[0].revents();
-        let keyboard = fds[1].revents();
-        if peer.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
-            match r.pump() {
-                Ok(()) => (),
-                Err(e) => {
-                    // PTY EOF can arrive just before waitpid observes SSH exit.
-                    let until = Instant::now() + Duration::from_secs(1);
-                    let status = loop {
-                        if let Some(status) = r.child.try_wait()? {
-                            break Some(status);
-                        }
-                        if Instant::now() >= until {
-                            break None;
-                        }
-                        std::thread::sleep(Duration::from_millis(10));
-                    };
-                    if status.is_some_and(|s| s.success()) {
-                        break;
-                    }
-                    return Err(e);
-                }
+        r.filter.graphics.enabled = graphics;
+        let mut handshake = None;
+        loop {
+            #[cfg(feature = "network-mail")]
+            {
+                fresh.poll();
+                r.set_notice_status(fresh.notice());
             }
-            if !r.mail_frames.is_empty() {
-                // An offer cannot discard an already-started trailing control.
-                // Finish and validate its bounded tail before showing local UI.
-                r.complete_mail_control_tail(Instant::now() + Duration::from_secs(5))?;
-                if r.native
-                    || handshake.is_some()
-                    || !r.frames.is_empty()
-                    || r.mail_frames != [faction_terminal::home_mail::Frame::Offer]
-                {
-                    return Err(invalid());
-                }
-                r.mail_frames.clear();
-                local_keys = launcher::Keys::default();
-                main_menu_mail(
+            #[cfg(not(feature = "network-mail"))]
+            r.set_notice_status(transport::LocalNotice::Unknown);
+            if boards && let Some(byte) = local_keys.expired(Instant::now()) {
+                r.send(&[byte])?;
+            }
+            if r.filter.graphics.expired(Instant::now()) {
+                return Err(io::Error::other("graphics transfer timeout"));
+            }
+            if r.native {
+                file_menu(
                     t,
                     &mut r,
+                    p,
+                    travel,
                     &mut visit,
                     #[cfg(feature = "network-mail")]
                     home,
+                    #[cfg(feature = "network-mail")]
+                    fresh,
                 )?;
-                // The keyboard readiness predates the local view and is stale.
-                continue;
             }
-            for f in std::mem::take(&mut r.frames) {
-                if f.as_slice() == ["ready"] && handshake.is_none() {
-                    let mut random = [0; 16];
-                    getrandom::fill(&mut random).map_err(|_| invalid())?;
-                    r.nonce = random.iter().map(|b| format!("{b:02x}")).collect();
-                    r.sequence = 0;
-                    r.send(format!("native-v1 {} {}\r", p.public_key, r.nonce).as_bytes())?;
-                    handshake = Some(Instant::now());
-                } else if f.len() == 3
-                    && f[0] == "hello"
-                    && f[1] == r.nonce
-                    && faction_files::id(&f[2])
-                    && handshake.is_some()
+            if !r.output.is_empty() {
+                faction_terminal::graphics::write_tty(
+                    &mut t.output,
+                    &std::mem::take(&mut r.output),
+                    Instant::now() + Duration::from_secs(5),
+                )?;
+            }
+            let mut fds = [
+                PollFd::new(&r.pty, PollFlags::IN),
+                PollFd::new(&t.input, PollFlags::IN),
+            ];
+            let ts = Timespec {
+                tv_sec: 0,
+                tv_nsec: 100_000_000,
+            };
+            poll(&mut fds, Some(&ts))?;
+            let peer = fds[0].revents();
+            let keyboard = fds[1].revents();
+            if peer.intersects(PollFlags::IN | PollFlags::HUP | PollFlags::ERR) {
+                #[cfg(feature = "network-mail")]
                 {
-                    r.namespace = f[2].clone();
-                    r.native = true;
-                    r.output.clear();
-                    handshake = None;
-                } else {
-                    return Err(invalid());
+                    fresh.poll();
+                    r.set_notice_status(fresh.notice());
                 }
-            }
-        }
-        if handshake.is_some_and(|s: Instant| s.elapsed() > Duration::from_secs(5)) {
-            return Err(io::Error::other("native Files handshake timed out"));
-        }
-        if keyboard.contains(PollFlags::IN) && !r.native && handshake.is_none() {
-            let mut b = [0; 64];
-            let n = t.input.read(&mut b)?;
-            if n == 0 {
-                break;
-            }
-            if boards {
-                let (forward, requested) = local_keys.feed(&b[..n], Instant::now());
-                if !forward.is_empty() {
-                    r.send(&forward)?;
-                }
-                if requested {
-                    termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
-                    let answer = t.line(
-                        "\r\nLOCAL: disconnect board (drafts lost), return to Boards? [y/N]: ",
-                        1,
-                    );
-                    termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
-                    match answer {
-                        Ok(value) if value.eq_ignore_ascii_case("y") => break,
-                        Ok(_) => t.print("Staying on this board.\r\n")?,
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                            t.print("Staying on this board.\r\n")?
+                match r.pump() {
+                    Ok(()) => (),
+                    Err(e) => {
+                        // PTY EOF can arrive just before waitpid observes SSH exit.
+                        let until = Instant::now() + Duration::from_secs(1);
+                        let status = loop {
+                            if let Some(status) = r.child.try_wait()? {
+                                break Some(status);
+                            }
+                            if Instant::now() >= until {
+                                break None;
+                            }
+                            std::thread::sleep(Duration::from_millis(10));
+                        };
+                        if status.is_some_and(|s| s.success()) {
+                            break;
                         }
-                        Err(e) => return Err(e),
+                        return Err(e);
                     }
                 }
-            } else {
-                r.send(&b[..n])?;
+                if !r.mail_frames.is_empty() {
+                    // An offer cannot discard an already-started trailing control.
+                    // Finish and validate its bounded tail before showing local UI.
+                    r.complete_mail_control_tail(Instant::now() + Duration::from_secs(5))?;
+                    if r.native
+                        || handshake.is_some()
+                        || !r.frames.is_empty()
+                        || r.mail_frames != [faction_terminal::home_mail::Frame::Offer]
+                    {
+                        return Err(invalid());
+                    }
+                    r.mail_frames.clear();
+                    local_keys = launcher::Keys::default();
+                    main_menu_mail(
+                        t,
+                        &mut r,
+                        &mut visit,
+                        #[cfg(feature = "network-mail")]
+                        home,
+                        #[cfg(feature = "network-mail")]
+                        fresh,
+                        experimental,
+                    )?;
+                    // The keyboard readiness predates the local view and is stale.
+                    continue;
+                }
+                for f in std::mem::take(&mut r.frames) {
+                    if f.as_slice() == ["ready"] && handshake.is_none() {
+                        let mut random = [0; 16];
+                        getrandom::fill(&mut random).map_err(|_| invalid())?;
+                        r.nonce = random.iter().map(|b| format!("{b:02x}")).collect();
+                        r.sequence = 0;
+                        r.send(format!("native-v1 {} {}\r", p.public_key, r.nonce).as_bytes())?;
+                        handshake = Some(Instant::now());
+                    } else if f.len() == 3
+                        && f[0] == "hello"
+                        && f[1] == r.nonce
+                        && faction_files::id(&f[2])
+                        && handshake.is_some()
+                    {
+                        r.namespace = f[2].clone();
+                        r.native = true;
+                        r.output.clear();
+                        handshake = None;
+                    } else {
+                        return Err(invalid());
+                    }
+                }
+            }
+            if handshake.is_some_and(|s: Instant| s.elapsed() > Duration::from_secs(5)) {
+                return Err(io::Error::other("native Files handshake timed out"));
+            }
+            if keyboard.contains(PollFlags::IN) && !r.native && handshake.is_none() {
+                let mut b = [0; 64];
+                let n = t.input.read(&mut b)?;
+                if n == 0 {
+                    break;
+                }
+                if boards {
+                    #[cfg(feature = "network-mail")]
+                    let alive = fresh.alive();
+                    #[cfg(not(feature = "network-mail"))]
+                    let alive = false;
+                    let (forward, requested, stop) = if alive {
+                        local_keys.feed_with_stop(&b[..n], Instant::now(), true)
+                    } else {
+                        let (forward, requested) = local_keys.feed(&b[..n], Instant::now());
+                        (forward, requested, false)
+                    };
+                    #[cfg(feature = "network-mail")]
+                    if stop {
+                        fresh.stop(faction_client::mail_watch::StopReason::LocalStop);
+                    }
+                    #[cfg(not(feature = "network-mail"))]
+                    let _ = stop;
+                    if !forward.is_empty() {
+                        r.send(&forward)?;
+                    }
+                    if requested {
+                        termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
+                        let answer = t.line(
+                            "\r\nLOCAL: disconnect board (drafts lost), return to Boards? [y/N]: ",
+                            1,
+                        );
+                        termios::tcflush(&t.input, termios::QueueSelector::IFlush)?;
+                        match answer {
+                            Ok(value) if value.eq_ignore_ascii_case("y") => break,
+                            Ok(_) => t.print("Staying on this board.\r\n")?,
+                            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                                t.print("Staying on this board.\r\n")?
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                } else {
+                    r.send(&b[..n])?;
+                }
+            }
+            let next = termios::tcgetwinsize(&t.input)?;
+            if (next.ws_row, next.ws_col) != (size.ws_row, size.ws_col) {
+                size = next;
+                termios::tcsetwinsize(&r.pty, size)?;
+                let pid =
+                    rustix::process::Pid::from_raw(r.child.id() as i32).ok_or_else(invalid)?;
+                rustix::process::kill_process(pid, rustix::process::Signal::WINCH)?;
             }
         }
-        let next = termios::tcgetwinsize(&t.input)?;
-        if (next.ws_row, next.ws_col) != (size.ws_row, size.ws_col) {
-            size = next;
-            termios::tcsetwinsize(&r.pty, size)?;
-            let pid = rustix::process::Pid::from_raw(r.child.id() as i32).ok_or_else(invalid)?;
-            rustix::process::kill_process(pid, rustix::process::Signal::WINCH)?;
-        }
-    }
-    Ok(())
+        Ok(())
+    })();
+    #[cfg(feature = "network-mail")]
+    fresh.stop(faction_client::mail_watch::StopReason::Departure);
+    result
 }
 fn main() {
     if let Err(e) = run() {
@@ -1181,6 +1419,50 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_option_is_unique_network_boards_only_and_requires_configured_home() {
+        let plain = vec!["--boards".into(), "/private/catalog".into()];
+        let (kept, enabled) = fresh_option(&plain).unwrap();
+        assert_eq!(kept, plain);
+        assert!(!enabled);
+        let selected = vec![
+            "--boards".into(),
+            "/private/catalog".into(),
+            "--experimental-fresh-mail".into(),
+        ];
+        #[cfg(feature = "network-mail")]
+        {
+            let (kept, enabled) = fresh_option(&selected).unwrap();
+            assert_eq!(kept, plain);
+            assert!(enabled);
+            assert!(fresh_home_guard(enabled, true).is_ok());
+            assert!(fresh_home_guard(enabled, false).is_err());
+        }
+        #[cfg(not(feature = "network-mail"))]
+        assert_eq!(
+            fresh_option(&selected).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        for args in [
+            vec!["--profile", "/private/board", "--experimental-fresh-mail"],
+            vec![
+                "--mail-online",
+                "/private/vault",
+                "/private/home",
+                "--experimental-fresh-mail",
+            ],
+            vec![
+                "--boards",
+                "/private/catalog",
+                "--experimental-fresh-mail",
+                "--experimental-fresh-mail",
+            ],
+        ] {
+            let args = args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+            assert!(fresh_option(&args).is_err());
+        }
+        assert!(fresh_home_guard(false, false).is_ok());
+    }
     #[test]
     fn provider_option_absence_preserves_arguments() {
         let args = vec!["--mail-online".into(), "/store".into(), "/mail".into()];

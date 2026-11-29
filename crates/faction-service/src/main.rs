@@ -240,6 +240,9 @@ struct Client {
     files_enabled: bool,
     native: Option<native_files::Native>,
     mail_history: native_mail::History,
+    experimental_mail_notices: bool,
+    notice_offer: bool,
+    notice_binding: Option<(String, u32)>,
     directory: Option<Arc<faction_terminal::directory::Directory>>,
     gallery: Option<Arc<faction_gallery::Catalog>>,
     library: Option<Arc<faction_library::Catalog>>,
@@ -334,6 +337,9 @@ impl Client {
             files_enabled: false,
             native: None,
             mail_history: Default::default(),
+            experimental_mail_notices: false,
+            notice_offer: false,
+            notice_binding: None,
             directory: None,
             gallery: None,
             library: None,
@@ -694,6 +700,7 @@ fn run() -> Result<()> {
             generation = generation.checked_add(1).ok_or_else(denied)?;
             if let Ok(mut client) = Client::new(generation, control, tty, &term, ansi) {
                 client.files_enabled = config.files_uid.is_some();
+                client.experimental_mail_notices = config.experimental_mail_notices;
                 client.directory = directory.as_ref().map(Arc::clone);
                 client.gallery = gallery.as_ref().map(Arc::clone);
                 client.library = library.as_ref().map(Arc::clone);

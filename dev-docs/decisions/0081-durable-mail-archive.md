@@ -123,3 +123,54 @@ private-chat UX is [#99](https://github.com/gonz0w/faction-bbs/issues/99), roami
 [#88](https://github.com/gonz0w/faction-bbs/issues/88). Ordinary board operation,
 classic access, the stopped owner playground and existing server limits are
 unchanged.
+
+## Owner-authorized experimental receive lease — 2026-11-29
+
+The owner [authorized the bounded thread prototype](https://github.com/gonz0w/faction-bbs/pull/400#issuecomment-7258198129)
+described in [research 0066](../research/0066-fresh-mail-notifications-proposal.md).
+Implementation is scoped to [#401](https://github.com/gonz0w/faction-bbs/issues/401),
+[#402](https://github.com/gonz0w/faction-bbs/issues/402) and
+[#403](https://github.com/gonz0w/faction-bbs/issues/403). This extends the manual-only
+rule solely for an explicitly enabled experimental client/server profile. Existing
+manual actions and defaults remain unchanged; this is not production acceptance.
+
+After trusted foreground review of the home and current verified peer, final
+consent starts a non-renewable 120-second monotonic authorization period. Fresh
+worker unlock and setup consume that period. The foreground vault and terminal
+guard must drop before a worker freshly opens its own vault and checks the exact
+reviewed identity and complete transport binding. It may connect only after the
+same SSH visit's negotiated return is validated. Native objects and sessions stay
+inside the one worker; no unsafe cross-thread transfer is permitted.
+
+The worker may reuse its device-local home-password buffer and unlocked state for
+at most four serial one-page archive checks within that period. Eligible windows
+start at 0, 30, 60 and 90 seconds; at most one attempt starts in each window and
+actual starts remain at least 30 seconds apart. Elapsed windows are skipped,
+never backfilled. Existing connection, response, XML, stanza, page, history,
+outbox and trust limits remain. Authenticated archive entries and their cursor
+commit through the existing transaction; partial commits survive later failure.
+No send, read acknowledgement, outbox retirement, publication, preparation,
+presence, blob fetch, automatic retry or renewal is authorized.
+
+Stop is required on expiry, failure, exhaustion, local Stop, visit departure or
+foreground mail entry. The terminal must continue board I/O without a blocking
+join. A stopping worker cannot be replaced, and foreground mail must wait for
+actual worker completion and vault release before a fresh manual unlock. The
+owner accepted cooperative shutdown: synchronous OS/native work can delay cleanup
+beyond 120 seconds. Authorization expiry is not a hard erasure guarantee; status
+must not claim Locked before actual completion. The thread shares process memory
+and authority, and transport/SASL copies do not have a complete erasure guarantee.
+
+Only a coalesced, bounded status snapshot crosses to the native terminal owner.
+Private mail counts, consent, content, correspondents, passwords and keys never go to the
+BBS. A separate negotiated presentation-only slot may show inert generic status
+at an eligible complete main-menu redraw. It grants no unlock, parking or input
+authority. Timer activity must not insert output, force redraws or interrupt
+drafts, games, partial input or foreground human-idle rules. Unsupported/default
+clients and boards retain ordinary operation.
+
+This authorization grants no deployment, new external service, VM fixture,
+playground startup, broader resource allowance or production support. Genuine
+focused test-first implementation, private evidence retention, separate review
+and current required CI remain mandatory. Runtime and native qualification must
+be reported separately from this recorded decision.

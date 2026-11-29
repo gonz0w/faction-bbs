@@ -43,5 +43,9 @@ name = "home_mail_fixture"
 required-features = ["network-mail"]
 
 [[example]]
+name = "mail_watch_fixture"
+required-features = ["network-mail"]
+
+[[example]]
 name = "device_provider_console_fixture"
 required-features = ["device-provider"]
