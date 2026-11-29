@@ -2,9 +2,9 @@
 
 Repository: https://github.com/gonz0w/agent-temper
 
-Revision: `1c9e9fb7e5e1152691dbc669d5f7222a7c0c377d`
+Revision: `35492a5376b48ce1603dc847624104b9af175ec1`
 
-Source: https://github.com/gonz0w/agent-temper/tree/1c9e9fb7e5e1152691dbc669d5f7222a7c0c377d
+Source: https://github.com/gonz0w/agent-temper/tree/35492a5376b48ce1603dc847624104b9af175ec1
 
 Manifest: `SHA256SUMS` (SHA-256 per upstream file).
 
@@ -27,3 +27,5 @@ Template guidance refresh: https://github.com/gonz0w/faction-bbs/issues/392
 Local candidate prepared from the current immutable upstream bundle.
 Existing local roles, product contracts, execution holds and integration
 authority are unchanged. Local adoption is separate from remote integration.
+
+Step-specific guidance adoption: https://github.com/gonz0w/faction-bbs/issues/399.
