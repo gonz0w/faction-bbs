@@ -206,6 +206,12 @@ impl Drop for LocalTerminal {
         let _ = self.print("\r\n");
     }
 }
+enum SearchInput {
+    Apply(inbox::Search),
+    Reject,
+    Cancel,
+}
+
 struct Screen<'a> {
     term: &'a mut LocalTerminal,
     activity: Instant,
@@ -402,7 +408,8 @@ impl Screen<'_> {
             }
         }
     }
-    fn search_line(&mut self) -> io::Result<Option<inbox::Search>> {
+    fn search_line(&mut self) -> io::Result<SearchInput> {
+        self.print("[Ctrl-G] Cancel search\r\n")?;
         self.print("Search (64 bytes; blank clears): ")?;
         let mut bytes = Zeroizing::new(Vec::with_capacity(inbox::SEARCH_BYTES));
         #[cfg(test)]
@@ -416,10 +423,23 @@ impl Screen<'_> {
                 b'\r' | b'\n' => {
                     self.print("\r\n")?;
                     return Ok(if oversized {
-                        None
+                        SearchInput::Reject
                     } else {
-                        inbox::Search::parse(&bytes).ok()
+                        match inbox::Search::parse(&bytes) {
+                            Ok(query) => SearchInput::Apply(query),
+                            Err(_) => SearchInput::Reject,
+                        }
                     });
+                }
+                7 => {
+                    // Queued input belongs to this abandoned prompt, including
+                    // Enter: discard it before any return to record navigation.
+                    rustix::termios::tcflush(
+                        &self.term.input,
+                        rustix::termios::QueueSelector::IFlush,
+                    )?;
+                    self.print("\r\n")?;
+                    return Ok(SearchInput::Cancel);
                 }
                 8 | 127 => {
                     let remove = std::str::from_utf8(&bytes)
@@ -629,18 +649,25 @@ impl Screen<'_> {
         clear: bool,
     ) -> io::Result<bool> {
         let query = if clear {
-            Some(inbox::Search::default())
+            SearchInput::Apply(inbox::Search::default())
         } else {
             self.search_line()?
         };
-        if let Some(query) = query {
-            let matching = Self::inbox_matches(v, &query)?;
-            list.search(matching);
-            *search = query;
-            Ok(true)
-        } else {
-            self.print("Search rejected; previous query kept.\r\n")?;
-            Ok(false)
+        match query {
+            SearchInput::Apply(query) => {
+                let matching = Self::inbox_matches(v, &query)?;
+                list.search(matching);
+                *search = query;
+                Ok(true)
+            }
+            SearchInput::Reject => {
+                self.print("Search rejected; previous query kept.\r\n")?;
+                Ok(false)
+            }
+            SearchInput::Cancel => {
+                self.print("Search cancelled; previous query kept.\r\n")?;
+                Ok(false)
+            }
         }
     }
     fn correspondents(
@@ -2694,8 +2721,8 @@ mod tests {
                 }
                 .search_line()
                 .unwrap();
-                assert_eq!(result.is_some(), expected.is_some());
-                if let (Some(query), Some(text)) = (result, expected) {
+                assert_eq!(matches!(result, SearchInput::Apply(_)), expected.is_some());
+                if let (SearchInput::Apply(query), Some(text)) = (result, expected) {
                     assert_eq!(query.active(), !text.is_empty());
                     assert!(query.matches(text, "", ""));
                     if *text == "λ" {
