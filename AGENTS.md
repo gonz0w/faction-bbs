@@ -1,9 +1,9 @@
 # Faction BBS agent instructions
 
-Read root [policy.toml](policy.toml), every selected module and its prerequisites
-before work. PROJECT remains the policy entry point; selection grants no authority.
+Use the [project reading route](PROJECT.md#stage-specific-guidance) to find
+applicable rules before each action.
 
-Read [PROJECT.md](PROJECT.md), the [pinned Agent Temper method](.agent-temper/METHOD.md),
+Read [PROJECT.md](PROJECT.md), the [pinned Agent Temper method](.agent-temper/METHOD.md#start-here),
 and the selected GitHub issue **with its comments** before editing. PROJECT.md
 selects the applicable profiles and preserves Faction's stronger local contracts.
 Follow the [Faction workflow](dev-docs/workflow.md) for exact issue/PR/check rules.

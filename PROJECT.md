@@ -4,9 +4,25 @@ This lasting policy adopts Agent Temper through [issue #188](https://github.com/
 on 2026-10-23 and preserves Faction's existing owner-approved constraints.
 Live assignments and continuation remain exclusively in GitHub Issues.
 
+## Stage-specific guidance
+
+Keep [policy.toml](policy.toml) as the sole declaration of selected
+modules and dependencies. Directory presence does not select a module. Read the owning work record
+and the [method entry](.agent-temper/METHOD.md#start-here). Follow the
+[reading paths](.agent-temper/docs/reference/workflow.md#find-the-guidance-for-your-next-step)
+and applicable local requirements before each action. Read any governing
+prerequisites and current exceptions before relying on their scope.
+Use the sections of the local rules that govern the action.
+
+| Before this action | Local policy |
+| --- | --- |
+| Select or resume work | [work and issue selection](docs/policy/work.md) |
+| Plan or run verification | [verification](docs/policy/verification.md) |
+| Choose or apply an optional role | [optional role selection](docs/policy/routing.md) |
+
 ## Adopted method and local authority
 
-Read the [pinned method](.agent-temper/METHOD.md). Its exact reviewed revision is
+Start with the [method entry](.agent-temper/METHOD.md#start-here). Its exact reviewed revision is
 recorded in [SOURCE.md](.agent-temper/SOURCE.md); the
 [SHA-256 manifest](.agent-temper/SHA256SUMS) identifies the unchanged upstream files.
 The bundle retains its [BSD-3-Clause license](.agent-temper/LICENSE).
@@ -110,9 +126,8 @@ Read the canonical [historical finite decisions](docs/policy/history.md#one-time
 ## Explicit policy selection
 
 The owner-selected modular adoption in [issue #246](https://github.com/gonz0w/faction-bbs/issues/246)
-uses root [policy.toml](policy.toml) as the sole selected-module record. Read every
-selected module and its declared prerequisites before work; linked local contracts
-retain their existing applicability. PROJECT remains the entry point and retains
+uses root [policy.toml](policy.toml) as the sole selected-module record. Use the [stage-specific guidance](#stage-specific-guidance) before work.
+Linked local contracts retain their existing applicability. PROJECT remains the entry point and retains
 its prior heading anchors as pointers to the canonical extracted clauses.
 
 Compatible stronger rules apply together. The owner controls required-policy,
