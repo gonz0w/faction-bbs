@@ -136,7 +136,12 @@ carbons and group chats are outside this live profile. The separate
 Compose requires nonempty subject/body with bounds of 128/1024 UTF-8 bytes.
 The console offers
 one-line input and an empty-start multiline writer (at most 32 body lines),
-inert review and an explicit `queue` confirmation. In an exact current verified
+inert review and an explicit `queue` confirmation. At multiline review, `edit`
+resumes the same bounded zeroized body, including undo/clear/cancel; `subject`
+replaces the subject within 128 UTF-8 bytes, with empty input keeping the current
+subject. Either action repeats the complete inert recipient/subject/body review
+and input flush before a fresh queue decision. Nothing persists until that queue.
+In an exact current verified
 online conversation, W reuses that writer and the existing atomic local queue;
 it rechecks recipient authority and preserves the group, filter, query and eligible
 selection on return. It does not require the foreground exchange archive cursor,

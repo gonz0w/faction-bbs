@@ -162,7 +162,10 @@ mode echoes non-ASCII text as inert escapes. Commands occupy a line of their own
 Review shows the complete recipient, subject and body. Long bodies use pages;
 press Enter for the next page. B while more pages remain cancels the intent and
 returns to the owning context without saving the draft. After the complete review,
-type a fresh **queue** confirmation to save encrypted ciphertext; other input
+type **edit** to resume the same body, or **subject** to revise the subject while
+keeping the body. Press Enter at the subject prompt to keep the current subject.
+After either action, review the complete current recipient, subject and body again.
+Type a fresh **queue** confirmation to save encrypted ciphertext; other input
 cancels the intent. Queueing is local; sending remains a separate deliberate
 **N** action or eligible brief **E** exchange. Conversation writing returns to the same group, filter,
 search and eligible selection, even if those settings hide the new sent record.
