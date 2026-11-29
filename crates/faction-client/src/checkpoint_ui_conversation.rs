@@ -63,6 +63,12 @@ impl Conversation {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+    pub fn unread_count(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| entry.status == inbox::Status::Unread)
+            .count()
+    }
     pub fn visible(&self) -> &[Entry] {
         let start = self.position / PAGE * PAGE;
         &self.entries[start..self.entries.len().min(start + PAGE)]

@@ -127,6 +127,19 @@ order: D moves toward newer appended mail and H toward older mail. Jumps start
 strictly beyond the selection, skip read, sent and unknown records, and never
 wrap. No candidate or an empty result keeps the selection. Search, All/Unread,
 account and device stay active. A jump only moves the selection.
+
+**U** shows only unread received results. **A** shows all results. Both keep the
+literal search and exact account/device scope. They also apply the same filter to
+the parent correspondent inbox. The current selection stays if eligible.
+Otherwise, the newest eligible record is selected. An empty result has no
+selection. With read tracking disabled, U keeps All and the current selection.
+A remains available.
+
+The compact status row shows the unread count across all eligible results,
+including other pages. Search, filter and retained-state changes update the count.
+Disabled tracking shows **unknown**, even for empty results. Enabled tracking
+with no unread matches shows **0**. Browsing and filtering do not acknowledge mail.
+
 **Enter/O** opens the selected full record, where
 existing explicit read and eligible online reply choices apply. On return, the
 same correspondent, filter and search remain active, with the original selection
