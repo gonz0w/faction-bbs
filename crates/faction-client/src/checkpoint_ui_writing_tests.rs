@@ -567,3 +567,7 @@ fn writing_actual_record_and_menu_helper() {
     drop(vault);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(feature = "network-mail")]
+#[path = "checkpoint_ui_review_tests.rs"]
+mod review;

@@ -1385,8 +1385,7 @@ impl Screen<'_> {
             }
         }
     }
-    fn writing_body(&mut self) -> io::Result<Option<writer::Writer>> {
-        let mut draft = writer::Writer::new();
+    fn writing_body(&mut self, draft: &mut writer::Writer) -> io::Result<bool> {
         self.print("[LOCAL MULTILINE WRITER]\r\n1024 UTF-8 bytes / 32 lines, including separators.\r\n.done .preview .undo .clear .cancel .help\r\nTwo leading dots enter one literal dot.\r\n")?;
         loop {
             let Some(line) = self.writing_line()? else {
@@ -1394,8 +1393,8 @@ impl Screen<'_> {
                 continue;
             };
             match draft.line(&line) {
-                Ok(writer::Effect::Done)=>return Ok(Some(draft)),
-                Ok(writer::Effect::Cancel)=>return Ok(None),
+                Ok(writer::Effect::Done)=>return Ok(true),
+                Ok(writer::Effect::Cancel)=>return Ok(false),
                 Ok(writer::Effect::Preview)=>{self.body(draft.body())?;},
                 Ok(writer::Effect::Help)=>self.print(".done review; .preview view; .undo remove last line; .clear wipe; .cancel return; .. literal dot.\r\n")?,
                 Ok(writer::Effect::Added|writer::Effect::Changed)=>self.print(&format!("Accepted: {} bytes / {} lines\r\n",draft.body().len(),draft.lines()))?,
@@ -1432,7 +1431,7 @@ impl Screen<'_> {
         self.print(
             "Current independently verified identity; history does not prove key continuity.\r\n",
         )?;
-        let subject = if let Some((index, _)) = source {
+        let mut subject = if let Some((index, _)) = source {
             let (suggestion, shortened) = reply::suggested_subject(&v.history()?[index].subject);
             self.show("Suggested subject: ", &suggestion)?;
             if shortened {
@@ -1450,22 +1449,40 @@ impl Screen<'_> {
         } else {
             self.compose_line("Subject (128 UTF-8 bytes): ", 128)?
         };
-        let Some(draft) = self.writing_body()? else {
-            return self.print("Writing cancelled; no ciphertext queued.\r\n");
-        };
-        self.print("Review local multiline intent:\r\n")?;
-        self.reply_target(&target)?;
-        self.show("Subject: ", &subject)?;
-        if !self.body(draft.body())? {
+        let mut draft = writer::Writer::new();
+        if !self.writing_body(&mut draft)? {
             return self.print("Writing cancelled; no ciphertext queued.\r\n");
         }
-        rustix::termios::tcflush(&self.term.input, rustix::termios::QueueSelector::IFlush)?;
-        if self
-            .line("Type queue to persist encrypted ciphertext: ", 32, false)?
-            .as_str()
-            != "queue"
-        {
-            return self.print("Writing cancelled; no ciphertext queued.\r\n");
+        loop {
+            self.print("Review local multiline intent:\r\n")?;
+            self.reply_target(&target)?;
+            self.show("Subject: ", &subject)?;
+            if !self.body(draft.body())? {
+                return self.print("Writing cancelled; no ciphertext queued.\r\n");
+            }
+            self.print("Type edit to resume the body,\r\nsubject to revise the subject,\r\nor queue to save this intent.\r\n")?;
+            rustix::termios::tcflush(&self.term.input, rustix::termios::QueueSelector::IFlush)?;
+            match self
+                .line("Type queue to persist encrypted ciphertext: ", 32, false)?
+                .as_str()
+            {
+                "queue" => break,
+                "edit" => {
+                    if !self.writing_body(&mut draft)? {
+                        return self.print("Writing cancelled; no ciphertext queued.\r\n");
+                    }
+                }
+                "subject" => {
+                    let replacement = self.compose_line(
+                        "Subject (Enter keeps current; fresh text replaces, 128 UTF-8 bytes): ",
+                        128,
+                    )?;
+                    if !replacement.is_empty() {
+                        subject = replacement;
+                    }
+                }
+                _ => return self.print("Writing cancelled; no ciphertext queued.\r\n"),
+            }
         }
         let timestamp = now()?;
         if target.recheck(v, timestamp).is_err()
