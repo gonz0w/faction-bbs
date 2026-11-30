@@ -202,12 +202,14 @@ impl Inbox {
 /// Account/device strings stay borrowed while deriving this body-free metadata.
 pub struct Correspondents {
     groups: Vec<usize>,
+    unread: Vec<Option<usize>>,
     position: usize,
 }
 impl Correspondents {
     pub fn new(peers: &[(&str, u32)]) -> Self {
         let mut model = Self {
             groups: Vec::new(),
+            unread: Vec::new(),
             position: 0,
         };
         model.refresh(peers);
@@ -220,6 +222,7 @@ impl Correspondents {
             .rev()
             .filter(|&index| !peers[index + 1..].contains(&peers[index]))
             .collect();
+        self.unread = vec![None; peers.len()];
         self.position = selected
             .and_then(|index| {
                 self.groups
@@ -228,6 +231,41 @@ impl Correspondents {
             })
             .unwrap_or(self.position)
             .min(self.groups.len().saturating_sub(1));
+    }
+    /// Entire retained groups, independent of any inbox filter or private query.
+    pub fn refresh_counts(&mut self, peers: &[(&str, u32)], entries: &[Entry], tracked: bool) {
+        self.refresh(peers);
+        assert!(entries.len() <= 64);
+        if tracked {
+            for &group in &self.groups {
+                self.unread[group] = Some(
+                    entries
+                        .iter()
+                        .filter(|entry| {
+                            peers[entry.index] == peers[group] && entry.status == Status::Unread
+                        })
+                        .count(),
+                );
+            }
+        }
+    }
+    pub fn unread_count(&self, index: usize) -> Option<usize> {
+        self.unread[index]
+    }
+    pub fn unread(&mut self, forward: bool) {
+        if self.selected().is_none() {
+            return;
+        }
+        let positive =
+            |&candidate: &usize| self.unread[self.groups[candidate]].is_some_and(|n| n > 0);
+        let candidate = if forward {
+            (self.position + 1..self.groups.len()).find(positive)
+        } else {
+            (0..self.position).rev().find(positive)
+        };
+        if let Some(position) = candidate {
+            self.position = position;
+        }
     }
     pub fn selected(&self) -> Option<usize> {
         self.groups.get(self.position).copied()
@@ -283,14 +321,16 @@ pub fn correspondent_row(
     number: usize,
     device: u32,
     address: &str,
+    unread: Option<usize>,
     selected: bool,
     unicode: bool,
 ) -> Zeroizing<String> {
     // Put the complete device number before the bounded account preview so two
     // retained devices remain distinguishable even with a long account label.
     let mut row = Zeroizing::new(format!(
-        "{} {number:02} D{device} ",
-        if selected { '>' } else { ' ' }
+        "{} {number:02} D{device} U:{} ",
+        if selected { '>' } else { ' ' },
+        unread.map_or_else(|| "?".into(), |count| count.to_string())
     ));
     let available = 39 - row.len();
     row.push_str(&compact(address, unicode, available));
@@ -608,6 +648,7 @@ mod tests {
                     64,
                     device,
                     &"λ界\x1b\u{202e}\nlong@away.test".repeat(30),
+                    Some(64),
                     true,
                     unicode,
                 );
@@ -618,8 +659,8 @@ mod tests {
             }
         }
         assert_ne!(
-            correspondent_row(1, 202, "same@away.test", false, false),
-            correspondent_row(1, 203, "same@away.test", false, false)
+            correspondent_row(1, 202, "same@away.test", Some(0), false, false),
+            correspondent_row(1, 203, "same@away.test", Some(0), false, false)
         );
     }
     #[test]
