@@ -124,16 +124,21 @@ on two devices appears separately. Groups with the newest retained activity come
 first; this is your device snapshot, not live presence or a complete home inbox.
 A group does not verify a contact or establish continuity with an older key.
 
-Use arrows or J/K to select, N/P to page, and Enter/O to open. Each page has up to
-six entries. The complete device number precedes an inert account preview; `~`
-indicates shortened text. Open a record to inspect its existing peer details.
+Use arrows or J/K to select, N/P to page, and Enter/O to open the ordinary All
+inbox. **U** opens the selected account and device directly in Unread. **T** opens
+its retained conversation directly in All. Both start without a search.
+Each page has up to six entries. The complete device number precedes an inert
+account preview. A `~` indicates shortened text. Open a record to inspect its
+existing peer details.
 
 Each row shows **U:** for retained received mail that you have not acknowledged
 on this device. **U:0** is a known zero. **U:?** means local read tracking is
 disabled. Counts cover the whole exact account/device group, including records
 hidden by the parent inbox search or All/Unread filter.
 Returning after an explicit acknowledgement updates the count and keeps that
-exact group selected.
+exact group selected. U with a known zero opens the normal empty unread view.
+With tracking disabled, U shows unknown and keeps the picker selection and page.
+U and T have no effect on an empty picker.
 
 **D/H** selects the next or previous group with a positive unread count in the
 displayed newest-first order, across pages. Each jump starts beyond the current
@@ -148,8 +153,11 @@ Disabled read tracking still shows unknown. Acknowledging the last unread record
 leaves an empty unread view for that group. Browsing and filtering acknowledge
 nothing and do not connect to your home.
 
-**B** returns from the grouped inbox to the correspondent picker. Another B
-returns to the original inbox, and B there returns to the local mail menu.
+**B** returns from the grouped inbox or a conversation opened directly with T
+to the selected correspondent on the same picker page after passive browsing.
+An explicit action that changes retained ordering uses the normal picker refresh.
+Another B returns to the original inbox with its search, filter and eligible
+selection, and B there returns to the local mail menu.
 The picker also works offline. Existing explicit read decisions remain available;
 Reply is still limited to the manual home-mail console and its current verified
 peer checks. Grouping never enrolls or retargets a recipient.
