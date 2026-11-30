@@ -56,6 +56,25 @@ fresh decision acknowledges the selected record; Enter leaves it alone. Then
 Enter returns to the inbox with updated status. An acknowledged record leaves
 an unread-only list. Sent records have no read-acknowledgement prompt.
 
+Each opened sent or received record shows its **Pin** context from this device's
+current authenticated local vault before the body.
+
+| Label | Meaning on this device |
+| --- | --- |
+| Pin: matching | The stored account, device and key match the current local pin. |
+| Pin: different | The current local pin uses the same account and device with a different key. |
+| Pin: revoked | This exact stored account, device and key have been revoked locally. |
+| Pin: unavailable | There is no comparable current local pin. |
+
+Matching and different require an unrevoked pin within its local validity dates.
+Revoked applies only to the exact revoked key within those dates. A different
+account or device, absent pin, out-of-date pin, unavailable local clock or
+history-only recovery shows unavailable. A revoked pin for a different key also
+shows unavailable. Connection state, queue space and readiness to send do not
+change these labels. These labels describe the local pin. Remote identity and
+continuity after a repin need independent verification. Use the verified-recipient
+review before replying.
+
 Enable [local read tracking](local-unread-mail.md) deliberately with E at the mail
 menu before using read decisions. Merely opening the inbox does not upgrade an
 older encrypted checkpoint. The **I** selected-record reader supports body paging
@@ -144,6 +163,12 @@ Sender timestamps do not determine this order. Each page shows up to two message
 with direction, local status, UTC time, subject and up to three body rows. A
 truncation indicator shows when text continues; open the full record to read it.
 Classic and Unicode displays render message text inertly.
+
+The conversation title shows the same **Pin:** context as the full reader for
+the selected record. It follows selection, including older records from before
+a local repin, and refreshes when you return from the reader. An empty filtered
+view has no pin label. The label has the same local-only meaning and limits
+described above.
 
 Use **Up/Down** or **K/J** to select a message and **N/P** to change pages;
 movement stops at the ends. **F/Z** selects the first or last eligible message:
