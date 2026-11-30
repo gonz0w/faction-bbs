@@ -13,6 +13,389 @@ fn entries(n: usize) -> Vec<Entry> {
 fn indices(model: &Conversation) -> Vec<usize> {
     model.visible().iter().map(|e| e.index).collect()
 }
+
+#[test]
+fn correspondent_counts_cover_exact_retained_devices_and_refresh_after_ack() {
+    correspondent_control_child("correspondent_counts_control_helper");
+}
+
+#[test]
+fn correspondent_unread_jumps_cross_pages_without_opening_or_writing() {
+    correspondent_control_child("correspondent_jumps_control_helper");
+}
+
+fn correspondent_control_child(helper: &str) {
+    use std::time::{Duration, Instant};
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            &format!("checkpoint_ui::conversation_tests::{helper}"),
+            "--nocapture",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            let output = child.wait_with_output().unwrap();
+            panic!("bounded correspondent control timed out: {output:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "correspondent control: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+#[ignore = "owned bounded PTY subprocess for correspondent counts"]
+fn correspondent_counts_control_helper() {
+    retained_correspondent_controls(false);
+}
+
+#[test]
+#[ignore = "owned bounded PTY subprocess for correspondent unread jumps"]
+fn correspondent_jumps_control_helper() {
+    retained_correspondent_controls(true);
+}
+
+fn retained_correspondent_controls(jumps: bool) {
+    use super::{LocalTerminal, Screen, inbox::Search, now};
+    use faction_client::{
+        mail_checkpoint::{CheckpointVault, Wire},
+        mail_data::{Data, hex},
+        mail_vault::Store,
+    };
+    use faction_omemo::{Device, sce};
+    use std::{io::Write, os::unix::fs::PermissionsExt, time::Instant};
+    struct Owned(std::path::PathBuf);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            assert!(self.0.join("OWNED").is_file());
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let mut id = [0; 16];
+    getrandom::fill(&mut id).unwrap();
+    let root = Owned(
+        std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("faction424-425-OWNED-{}", hex(&id))),
+    );
+    std::fs::create_dir(&root.0).unwrap();
+    std::fs::set_permissions(&root.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(
+        root.0.join("OWNED"),
+        b"synthetic correspondent PTY controls\n",
+    )
+    .unwrap();
+    let path = root.0.join("vault");
+    let timestamp = now().unwrap();
+    let (mut vault, _) = CheckpointVault::create(
+        Store::at(&path, true).unwrap(),
+        Data::new("alice@home.test".into()).unwrap(),
+        b"synthetic correspondent password",
+        101,
+        timestamp,
+    )
+    .unwrap();
+    let mut failures = Vec::new();
+    // Empty and disabled pickers must leave D/H inert without opening anything.
+    for unicode in [false, true] {
+        let output = correspondent_pty(&mut vault, &root.0, unicode, b"cdhDHbb", false);
+        assert!(output.contains("No retained correspondents."));
+        assert!(!output.contains("[LOCAL CORRESPONDENT INBOX]"));
+    }
+    for ordinal in 0..9u32 {
+        if ordinal != 0 {
+            vault.fresh_device(101 + ordinal, timestamp).unwrap();
+        }
+        let mut peer = Device::fresh().unwrap();
+        let local = vault.bundle().unwrap();
+        let remote = peer.bundle().unwrap();
+        vault
+            .enroll(
+                "same@away.test",
+                2_147_483_600 + ordinal,
+                &format!("ed25519:{}", hex(&remote.identity)),
+                timestamp,
+            )
+            .unwrap();
+        peer.trust(&format!("ed25519:{}", hex(&local.identity)))
+            .unwrap();
+        peer.start(&local).unwrap();
+        if ordinal == 6 {
+            vault.start(&remote, timestamp).unwrap();
+        }
+        if ordinal != 6 {
+            // Group 8 has two unread received records, plus sent ciphertext.
+            for n in 0..if ordinal == 8 { 2 } else { 1 } {
+                let sent_at = timestamp + 20 - ordinal as u64;
+                let plain = sce::encode(
+                    "same@away.test",
+                    "alice@home.test",
+                    sent_at,
+                    "fixture subject",
+                    &format!("hidden body {ordinal}/{n}"),
+                )
+                .unwrap();
+                let incoming = peer.seal(&plain).unwrap();
+                vault
+                    .receive(
+                        &Wire {
+                            namespace: "urn:xmpp:omemo:2".into(),
+                            from: "same@away.test".into(),
+                            to: "alice@home.test".into(),
+                            device: 2_147_483_600 + ordinal,
+                            to_device: 101 + ordinal,
+                            identity: remote.identity,
+                            sent_at,
+                            key: incoming.key,
+                            prekey: incoming.prekey,
+                            payload: incoming.payload,
+                        },
+                        timestamp,
+                    )
+                    .unwrap();
+            }
+        }
+        if ordinal == 6 || ordinal == 8 {
+            vault
+                .queue(
+                    [ordinal as u8 + 1; 16],
+                    "sent fixture",
+                    "hidden sent body",
+                    timestamp,
+                    timestamp,
+                )
+                .unwrap();
+            if ordinal == 6 {
+                vault.discard_pending().unwrap();
+            }
+        }
+    }
+    for tracked in [false, true] {
+        if tracked {
+            vault.enable_read_tracking().unwrap();
+            for index in 0..vault.history().unwrap().len() {
+                let record = &vault.history().unwrap()[index];
+                let ordinal = record.device - 2_147_483_600;
+                if ![0, 2, 5, 8].contains(&ordinal)
+                    && let Some(identity) = record.received_id()
+                {
+                    vault.mark_read(index, identity).unwrap();
+                }
+            }
+        }
+        for unicode in [false, true] {
+            let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+            let keys: &[u8] = if jumps { b"cddddhhhhnpobb b" } else { b"cnpbb" };
+            let output = correspondent_pty(&mut vault, &root.0, unicode, keys, tracked);
+            assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+            assert!(!output.contains("[LOCAL INBOX RECORD]"));
+            assert!(!output.contains("hidden body"));
+            let frames = output
+                .split("---------------------------------------\r\n")
+                .filter(|f| f.starts_with("[LOCAL CORRESPONDENTS]"))
+                .collect::<Vec<_>>();
+            for frame in &frames {
+                assert!(frame.lines().count() <= 23);
+                assert!(
+                    frame
+                        .lines()
+                        .all(|row| faction_terminal::text::width(row) <= 39)
+                );
+                assert!(frame.trim_end().ends_with("[B] Back"));
+                assert!(
+                    frame
+                        .lines()
+                        .filter(|line| line.contains(" D21474836"))
+                        .count()
+                        <= 6
+                );
+            }
+            if jumps {
+                let expected: &[usize] = if tracked {
+                    &[1, 4, 7, 9, 9, 7, 4, 1, 1, 7, 1, 1]
+                } else {
+                    &[1, 1, 1, 1, 1, 1, 1, 1, 1, 7, 1, 1]
+                };
+                let selected = frames
+                    .iter()
+                    .map(|frame| {
+                        frame.lines().find(|line| line.starts_with("> ")).unwrap()[2..4]
+                            .parse::<usize>()
+                            .unwrap()
+                    })
+                    .collect::<Vec<_>>();
+                if selected != expected {
+                    failures.push(format!("D/H unicode={unicode} tracked={tracked}: {selected:?}, expected {expected:?}"));
+                }
+                if !frames.iter().all(|f| f.contains("[D/H] Unread")) {
+                    failures.push(format!(
+                        "D/H caption absent unicode={unicode} tracked={tracked}"
+                    ));
+                }
+                assert_eq!(output.matches("[LOCAL CORRESPONDENT INBOX]").count(), 1);
+            } else {
+                for frame in &frames {
+                    for ordinal in 0..9u32 {
+                        let prefix = format!("D{} ", 2_147_483_600 + ordinal);
+                        if let Some(row) = frame.lines().find(|line| line.contains(&prefix)) {
+                            let count = if !tracked {
+                                "?"
+                            } else if ordinal == 8 {
+                                "2"
+                            } else if [0, 2, 5].contains(&ordinal) {
+                                "1"
+                            } else {
+                                "0"
+                            };
+                            if !row.contains(&format!("U:{count} ")) {
+                                failures.push(format!("count unicode={unicode} tracked={tracked}: {row:?}, expected U:{count}"));
+                            }
+                        }
+                    }
+                    if !frame.contains("U: unread here; ?: tracking disabled") {
+                        failures.push(format!(
+                            "unread legend absent unicode={unicode} tracked={tracked}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    // A deliberate full-reader acknowledgement refreshes the exact group on return.
+    // Each terminal mode acknowledges its own positive group.
+    {
+        for (unicode, steps, number, ordinal) in [(false, 3, 4, 5), (true, 6, 7, 2)] {
+            let mut keys = vec![b'c'];
+            keys.extend(std::iter::repeat_n(b'j', steps));
+            keys.extend_from_slice(b"oo");
+            let output = correspondent_pty(&mut vault, &root.0, unicode, &keys, true);
+            let after = output
+                .split("Acknowledged on this device only")
+                .nth(1)
+                .unwrap();
+            let frame = after.split("[LOCAL CORRESPONDENTS]").nth(1).unwrap();
+            let row = frame.lines().find(|line| line.starts_with("> ")).unwrap();
+            let selected = after
+                .split("[LOCAL CORRESPONDENTS]")
+                .skip(1)
+                .map(|frame| {
+                    frame.lines().find(|line| line.starts_with("> ")).unwrap()[2..4]
+                        .parse::<usize>()
+                        .unwrap()
+                })
+                .collect::<Vec<_>>();
+            let expected = if unicode {
+                vec![7, 1, 9]
+            } else {
+                vec![4, 1, 7]
+            };
+            if selected != expected {
+                failures.push(format!(
+                    "refreshed D/H unicode={unicode}: {selected:?}, expected {expected:?}"
+                ));
+            }
+            if !row.starts_with(&format!("> {number:02} D{} U:0 ", 2_147_483_600 + ordinal)) {
+                failures.push(format!("Ack refresh lost exact group/count: {row:?}"));
+            }
+        }
+    }
+    drop(vault);
+    let owned = root.0.clone();
+    drop(root);
+    assert!(!owned.exists(), "owned correspondent fixture teardown");
+    println!("owned correspondent fixture removed; classic/Unicode controls completed");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    fn correspondent_pty(
+        vault: &mut CheckpointVault,
+        root: &std::path::Path,
+        unicode: bool,
+        keys: &[u8],
+        tracked: bool,
+    ) -> String {
+        use std::time::Duration;
+        let mut list = Inbox::new(Screen::inbox_group_entries(vault, None).unwrap());
+        if tracked {
+            assert!(list.filter(Filter::Unread));
+        }
+        let mut query = Search::parse(b"parent query has no matching records").unwrap();
+        list.search(Screen::inbox_matches(vault, &query).unwrap());
+        let initial = list.selected();
+        let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+        let mut input = std::fs::File::from(master);
+        let saved = rustix::termios::tcgetattr(&slave).unwrap();
+        let mut raw = saved.clone();
+        raw.make_raw();
+        rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw).unwrap();
+        let capture = root.join("correspondent-output");
+        let mut term = LocalTerminal {
+            input: slave.into(),
+            output: std::fs::File::create(&capture).unwrap(),
+            saved,
+        };
+        let ack = keys.ends_with(b"oo");
+        std::thread::scope(|scope| {
+            let driver = scope.spawn(|| {
+                input.write_all(keys).unwrap();
+                if ack {
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while !std::fs::read_to_string(&capture)
+                        .unwrap()
+                        .contains("Type read to acknowledge locally")
+                    {
+                        if Instant::now() >= deadline {
+                            input.write_all(&[3]).unwrap();
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    input.write_all(b"read\r\rbhdbb").unwrap();
+                }
+            });
+            Screen {
+                term: &mut term,
+                activity: Instant::now(),
+                unicode,
+            }
+            .inbox_view(vault, false, None, None, &mut list, &mut query)
+            .unwrap();
+            driver.join().unwrap();
+        });
+        drop(term);
+        assert_eq!(list.selected(), initial, "canonical parent selection");
+        assert_eq!(
+            list.mode(),
+            if tracked { Filter::Unread } else { Filter::All }
+        );
+        assert!(query.matches("", "", "parent query has no matching records"));
+        let output = std::fs::read_to_string(capture).unwrap();
+        assert!(!output.contains("parent query has no matching records"));
+        assert!(
+            output
+                .rsplit("[LOCAL INBOX]")
+                .next()
+                .unwrap()
+                .contains("Local search active.")
+        );
+        output
+    }
+}
 #[test]
 fn conversation_empty_one_and_full_retention_clamp_without_wrapping() {
     let mut empty = Conversation::new(&Inbox::new(vec![]));

@@ -724,10 +724,16 @@ impl Screen<'_> {
             .map(|record| (record.address.as_str(), record.device))
             .collect::<Vec<_>>();
         let mut groups = inbox::Correspondents::new(&peers);
+        groups.refresh_counts(
+            &peers,
+            &Self::inbox_entries(v)?,
+            v.read_summary()?.unread.is_some(),
+        );
         drop(peers);
         let mut decoder = Decoder::new();
         loop {
             self.print("\r\n---------------------------------------\r\n[LOCAL CORRESPONDENTS]\r\nRetained device groups; newest first.\r\nNo contact or key-continuity claim.\r\n")?;
+            self.print("U: unread here; ?: tracking disabled\r\n")?;
             let (page, pages) = groups.page();
             self.print(&format!(
                 "Page {page}/{pages}; selection {}/{}\r\n",
@@ -748,12 +754,15 @@ impl Screen<'_> {
                     number,
                     record.device,
                     &record.address,
+                    groups.unread_count(index),
                     groups.selected() == Some(index),
                     self.unicode,
                 ))?;
                 self.print("\r\n")?;
             }
-            self.print("[Up/Down J/K] Select  [N/P] Page\r\n[Enter/O] Open  [B] Back\r\n")?;
+            self.print(
+                "[Up/Down J/K] Select  [N/P] Page\r\n[D/H] Unread  [Enter/O] Open  [B] Back\r\n",
+            )?;
             loop {
                 let Some(key) = decoder.feed(self.byte()?, Instant::now()) else {
                     continue;
@@ -763,6 +772,8 @@ impl Screen<'_> {
                     Key::Down | Key::Hotkey(b'J') => groups.down(),
                     Key::Hotkey(b'N') => groups.next(),
                     Key::Hotkey(b'P') => groups.previous(),
+                    Key::Hotkey(b'D') => groups.unread(true),
+                    Key::Hotkey(b'H') => groups.unread(false),
                     Key::Hotkey(b'B') => return Ok(()),
                     Key::Enter | Key::Hotkey(b'O') => {
                         if let Some(index) = groups.selected() {
@@ -772,7 +783,11 @@ impl Screen<'_> {
                                 .iter()
                                 .map(|record| (record.address.as_str(), record.device))
                                 .collect::<Vec<_>>();
-                            groups.refresh(&peers);
+                            groups.refresh_counts(
+                                &peers,
+                                &Self::inbox_entries(v)?,
+                                v.read_summary()?.unread.is_some(),
+                            );
                             decoder = Decoder::new();
                         }
                     }

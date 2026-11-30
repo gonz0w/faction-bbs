@@ -109,6 +109,20 @@ Use arrows or J/K to select, N/P to page, and Enter/O to open. Each page has up 
 six entries. The complete device number precedes an inert account preview; `~`
 indicates shortened text. Open a record to inspect its existing peer details.
 
+Each row shows **U:** for retained received mail that you have not acknowledged
+on this device. **U:0** is a known zero. **U:?** means local read tracking is
+disabled. Counts cover the whole exact account/device group, including records
+hidden by the parent inbox search or All/Unread filter.
+Returning after an explicit acknowledgement updates the count and keeps that
+exact group selected.
+
+**D/H** selects the next or previous group with a positive unread count in the
+displayed newest-first order, across pages. Each jump starts beyond the current
+selection, skips zero and unknown counts, and stops without wrapping. With
+disabled tracking, an empty picker or no candidate, the selection and page stay
+put. Press Enter or O to open the selected group. The original inbox search and
+filter stay active on return.
+
 Inside a correspondent inbox, **U** shows that group's unread received messages;
 **A** shows all its retained records. Neither key switches to another correspondent.
 Disabled read tracking still shows unknown. Acknowledging the last unread record
