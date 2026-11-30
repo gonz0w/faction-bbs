@@ -408,7 +408,7 @@ fn conversation_actual_interface_helper() {
                 .collect::<Vec<_>>();
             assert_eq!(frames.len(), 8);
             for (frame, selected) in frames.iter().zip([4, 3, 2, 3, 4, 1, 3, 3]) {
-                assert!(frame.contains(&format!("selection {selected}/4\r\n")));
+                assert!(frame.contains(&format!("selection {selected}/4 [G] Go\r\n")));
                 assert!(frame.contains(&format!("> {selected:02} ")));
                 assert!(frame.lines().count() <= 23);
                 assert!(
@@ -868,6 +868,7 @@ enum RetainedControls {
     Filter,
     Count,
     Cancel(bool),
+    Go(bool),
 }
 
 fn retained_search_controls(controls: RetainedControls) {
@@ -875,9 +876,10 @@ fn retained_search_controls(controls: RetainedControls) {
         RetainedControls::Search(clear) => (clear, None, None),
         RetainedControls::Endpoints(conversation) => (true, Some(conversation), None),
         RetainedControls::Unread(conversation) => (true, None, Some(conversation)),
-        RetainedControls::Filter | RetainedControls::Count | RetainedControls::Cancel(_) => {
-            (false, None, None)
-        }
+        RetainedControls::Filter
+        | RetainedControls::Count
+        | RetainedControls::Cancel(_)
+        | RetainedControls::Go(_) => (false, None, None),
     };
     use super::{LocalTerminal, Screen, inbox::Search, now};
     use faction_client::{
@@ -935,7 +937,10 @@ fn retained_search_controls(controls: RetainedControls) {
             202,
             if endpoints.is_some()
                 || unread.is_some()
-                || matches!(controls, RetainedControls::Cancel(_))
+                || matches!(
+                    controls,
+                    RetainedControls::Cancel(_) | RetainedControls::Go(_)
+                )
             {
                 13
             } else {
@@ -1017,6 +1022,15 @@ fn retained_search_controls(controls: RetainedControls) {
         .mark_read(3, vault.history().unwrap()[3].received_id().unwrap())
         .unwrap();
     let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    if let RetainedControls::Go(conversation) = controls {
+        let failures = retained_go_controls(&mut vault, &path, &root.0, conversation);
+        drop(vault);
+        let owned = root.0.clone();
+        drop(root);
+        assert!(!owned.exists(), "owned record jump fixture teardown");
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        return;
+    }
     if let RetainedControls::Cancel(conversation) = controls {
         let failures = retained_search_cancel_controls(&mut vault, &path, &root.0, conversation);
         drop(vault);
@@ -2066,4 +2080,309 @@ fn unread_jumps_skip_read_sent_unknown_and_search_exclusions_in_display_order() 
             assert_eq!(conversation.selected(), inbox.selected());
         }
     }
+}
+
+#[test]
+fn inbox_record_number_selects_only_eligible_results_without_opening() {
+    search_control_child("inbox_record_number_control_helper");
+}
+
+#[test]
+fn conversation_record_number_preserves_canonical_back_without_opening() {
+    search_control_child("conversation_record_number_control_helper");
+}
+
+#[test]
+#[ignore = "owned subprocess helper for inbox record numbers"]
+fn inbox_record_number_control_helper() {
+    retained_search_controls(RetainedControls::Go(false));
+}
+
+#[test]
+#[ignore = "owned subprocess helper for conversation record numbers"]
+fn conversation_record_number_control_helper() {
+    retained_search_controls(RetainedControls::Go(true));
+}
+
+// Use the same real retained vault and Screen entry as search cancellation. Each
+// fresh command follows the prompt or a complete redraw, with a bounded lock exit.
+fn retained_go_controls(
+    vault: &mut faction_client::mail_checkpoint::CheckpointVault,
+    path: &std::path::Path,
+    root: &std::path::Path,
+    conversation: bool,
+) -> Vec<String> {
+    use super::{LocalTerminal, Screen, inbox::Search};
+    use std::{
+        io::Write,
+        time::{Duration, Instant},
+    };
+    const QUERY: &str = "needleλ.*";
+    const PROMPT: &str = "Record # (1-2 digits; blank cancels): ";
+    const SEPARATOR: &str = "\r\n---------------------------------------\r\n";
+    const NAVIGATION: &str = "[Up/Down J/K] [N/P] [F/Z] [D/H] Unread";
+    assert!(faction_terminal::text::width(PROMPT) <= 39);
+    let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    let mut failures = Vec::new();
+    for unicode in [false, true] {
+        // Empty results leave G inert on both real surfaces, with no prompt/hint.
+        let group = if conversation { Some(2) } else { None };
+        let mut empty = Inbox::new(Screen::inbox_group_entries(vault, group).unwrap());
+        empty.search(Some(Vec::new()));
+        let mut query = Search::parse(QUERY.as_bytes()).unwrap();
+        let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+        let mut input = std::fs::File::from(master);
+        let saved = rustix::termios::tcgetattr(&slave).unwrap();
+        let mut raw = saved.clone();
+        raw.make_raw();
+        rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw).unwrap();
+        let capture = root.join("record-number-empty-output");
+        let mut term = LocalTerminal {
+            input: slave.into(),
+            output: std::fs::File::create(&capture).unwrap(),
+            saved,
+        };
+        input
+            .write_all(if conversation { b"tgbb\x03" } else { b"gb\x03" })
+            .unwrap();
+        Screen {
+            term: &mut term,
+            activity: Instant::now(),
+            unicode,
+        }
+        .inbox_view(vault, false, None, group, &mut empty, &mut query)
+        .unwrap();
+        drop(term);
+        let output = std::fs::read_to_string(capture).unwrap();
+        assert!(!output.contains(PROMPT));
+        assert!(!output.contains("[G] Go"));
+        assert!(!output.contains("[LOCAL INBOX RECORD]"));
+        assert_eq!(empty.selected(), None);
+        assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+    }
+    for unicode in [false, true] {
+        for filter in [Filter::All, Filter::Unread] {
+            let groups: &[Option<usize>] = if conversation {
+                &[Some(2)]
+            } else {
+                &[None, Some(2)]
+            };
+            for &group in groups {
+                let mut list = Inbox::new(Screen::inbox_group_entries(vault, group).unwrap());
+                assert!(list.filter(filter));
+                let mut query = Search::parse(QUERY.as_bytes()).unwrap();
+                list.search(Screen::inbox_matches(vault, &query).unwrap());
+                list.select_index(14);
+                // Canonical 03 is off-page, including after chronological sorting.
+                // 05 is query-excluded, 64 is absent; 01/02 are other device/account.
+                let mut cases = vec![
+                    ("03", Some(2)),
+                    ("3", Some(2)),
+                    ("5", None),
+                    ("64", None),
+                    ("1x", None),
+                    ("123", None),
+                    ("+3", None),
+                    ("-3", None),
+                    ("٣", None),
+                    ("00", None),
+                    ("99", None),
+                    ("", Some(2)),
+                ];
+                if group.is_some() {
+                    cases.extend([("01", None), ("02", None)]);
+                }
+                if filter == Filter::Unread {
+                    cases.push(("04", None));
+                }
+                if group.is_none() {
+                    cases.push(("01", Some(0)));
+                }
+                let expected_final = if group.is_none() { 0 } else { 2 };
+                let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+                let mut input = std::fs::File::from(master);
+                let saved = rustix::termios::tcgetattr(&slave).unwrap();
+                let mut raw = saved.clone();
+                raw.make_raw();
+                rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw)
+                    .unwrap();
+                let capture = root.join("record-number-output");
+                let mut term = LocalTerminal {
+                    input: slave.into(),
+                    output: std::fs::File::create(&capture).unwrap(),
+                    saved,
+                };
+                let driver_capture = capture.clone();
+                let (result, (reached, _input)) = std::thread::scope(|scope| {
+                    let cases = &cases;
+                    let driver = scope.spawn(move || {
+                        let wait = |prompts: usize, redraw: bool| {
+                            let deadline = Instant::now() + Duration::from_secs(1);
+                            loop {
+                                let output = std::fs::read_to_string(&driver_capture).unwrap();
+                                let ready = if redraw {
+                                    output.split(PROMPT).nth(prompts).is_some_and(|tail| {
+                                        tail.split_once(SEPARATOR).is_some_and(|(_, frame)| {
+                                            frame.contains("[B] Back\r\n")
+                                        })
+                                    })
+                                } else {
+                                    output.matches(PROMPT).count() >= prompts
+                                };
+                                if ready {
+                                    return true;
+                                }
+                                if Instant::now() >= deadline {
+                                    return false;
+                                }
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                        };
+                        if conversation {
+                            input.write_all(b"t").unwrap();
+                        }
+                        for (n, (number, _)) in cases.iter().enumerate() {
+                            input.write_all(b"g").unwrap();
+                            if !wait(n + 1, false) {
+                                input.write_all(&[3]).unwrap();
+                                return (false, input);
+                            }
+                            // One write: number, submit and an already queued Open.
+                            input.write_all(format!("{number}\r\r").as_bytes()).unwrap();
+                            if !wait(n + 1, true) {
+                                input.write_all(&[3]).unwrap();
+                                return (false, input);
+                            }
+                        }
+                        input
+                            .write_all(if conversation { b"bb" } else { b"b" })
+                            .unwrap();
+                        (true, input)
+                    });
+                    let result = Screen {
+                        term: &mut term,
+                        activity: Instant::now(),
+                        unicode,
+                    }
+                    .inbox_view(vault, false, None, group, &mut list, &mut query);
+                    (result, driver.join().unwrap())
+                });
+                drop(term);
+                let output = std::fs::read_to_string(&capture).unwrap();
+                // Keep full synthetic terminal evidence in the caller's private log.
+                println!(
+                    "record-number conversation={conversation} unicode={unicode} filter={filter:?} group={group:?} reached={reached} output={output:?}"
+                );
+                if !reached {
+                    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+                    failures.push(format!("missing G prompt/redraw: conversation={conversation} unicode={unicode} filter={filter:?} group={group:?}"));
+                    continue;
+                }
+                result.unwrap();
+                let mut order = list.eligible().iter().map(|e| e.index).collect::<Vec<_>>();
+                if conversation {
+                    order.sort_unstable();
+                }
+                let rows = if conversation { 2 } else { 6 };
+                let mut selected = 14;
+                let mut previous_draw = String::new();
+                for (n, ((number, valid), segment)) in
+                    cases.iter().zip(output.split(PROMPT).skip(1)).enumerate()
+                {
+                    let prefix = segment.split(SEPARATOR).next().unwrap();
+                    assert_eq!(
+                        prefix,
+                        if valid.is_none() {
+                            "\r\nRecord unavailable.\r\n"
+                        } else {
+                            "\r\n"
+                        },
+                        "prompt input must stay hidden"
+                    );
+                    let frame = segment.split(SEPARATOR).nth(1).unwrap();
+                    // The next prompt follows the footer and is outside the view.
+                    let draw = frame.split("Record # (").next().unwrap().trim_end();
+                    if let Some(index) = valid {
+                        selected = *index;
+                    }
+                    let position = order.iter().position(|&i| i == selected).unwrap() + 1;
+                    let page = format!(
+                        "Page {}/{}; selection {position}/{}",
+                        (position - 1) / rows + 1,
+                        order.len().div_ceil(rows),
+                        order.len()
+                    );
+                    assert!(draw.contains(&page), "number {number:?}: {draw:?}");
+                    assert!(draw.contains(&format!("> {:02} ", selected + 1)));
+                    if valid.is_none() || number.is_empty() {
+                        assert_eq!(
+                            draw, previous_draw,
+                            "unavailable/cancel must preserve exact frame"
+                        );
+                    }
+                    assert_eq!(
+                        segment.matches("Record unavailable.").count(),
+                        usize::from(valid.is_none())
+                    );
+                    assert!(draw.contains("[G] Go"));
+                    assert!(draw.contains(NAVIGATION));
+                    assert!(draw.trim_end().ends_with("[B] Back"));
+                    assert!(
+                        draw.lines().count() <= 23,
+                        "frame exceeds row budget: {draw:?}"
+                    );
+                    assert!(
+                        draw.lines()
+                            .all(|row| faction_terminal::text::width(row) <= 39)
+                    );
+                    if conversation {
+                        assert!(draw.starts_with("[LOCAL CONVERSATION]"));
+                        assert!(draw.contains(if filter == Filter::Unread {
+                            "D202 / Unread / Search"
+                        } else {
+                            "D202 / All / Search"
+                        }));
+                        assert!(draw.contains(&format!(
+                                "[U/A] Unread/All  Unread: {}",
+                                list.eligible()
+                                    .iter()
+                                    .filter(|e| e.status == Status::Unread)
+                                    .count()
+                            )));
+                    } else {
+                        assert!(draw.contains("Local search active."));
+                        assert!(draw.contains(if filter == Filter::Unread {
+                            "Unread received; newest first"
+                        } else {
+                            "All retained; newest first"
+                        }));
+                        assert!(draw.contains("[S] Search  [L] Clear search  [B] Back"));
+                    }
+                    if group.is_some() {
+                        assert!(draw.contains("Peer: bob@away.test\r\n"));
+                        assert!(!draw.contains("synthetic record 1\r\n"));
+                        assert!(!draw.contains("synthetic record 2\r\n"));
+                    }
+                    if n == 0 {
+                        let initial = order.iter().position(|&i| i == 14).unwrap();
+                        assert_ne!(
+                            (position - 1) / rows,
+                            initial / rows,
+                            "canonical 03 must be off-page"
+                        );
+                    }
+                    previous_draw = draw.to_owned();
+                }
+                assert_eq!(list.selected().unwrap().index, expected_final);
+                let parent = output.rsplit(SEPARATOR).next().unwrap();
+                assert!(parent.contains(&format!("> {:02} ", expected_final + 1)));
+                assert_eq!(list.mode(), filter);
+                assert!(query.matches(QUERY, "", ""));
+                assert!(!output.contains("[LOCAL INBOX RECORD]"));
+                assert!(!output.contains("Type read to acknowledge locally"));
+                assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+            }
+        }
+    }
+    failures
 }

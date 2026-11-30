@@ -35,6 +35,12 @@ retained-device records, not a complete or current home-server inbox.
   wraps. If no unread result exists in that direction, or the list is empty or
   tracking is unknown, the selection stays put. Search, All/Unread, account and
   device stay active. A jump does not open or acknowledge mail or contact home.
+- **G** selects an eligible record across pages by its existing displayed record
+  number. Enter one or two ASCII digits, including a leading zero such as `01`.
+  Input is hidden. Blank input cancels. Invalid, absent or excluded numbers show
+  the same unavailable message and keep the page and selection. The search, filter
+  and correspondent stay active. The prompt discards queued input. Press Enter or O
+  again to open the record.
 - **U** lists unread received messages; **A** returns to all retained records.
   If tracking is disabled, U reports unknown and keeps the all-records view.
 - **S** searches the current inbox. See [Search retained mail](#search-retained-mail).
@@ -132,7 +138,9 @@ device. **D/H** selects the next or previous unread result in this displayed
 order: D moves toward newer appended mail and H toward older mail. Jumps start
 strictly beyond the selection, skip read, sent and unknown records, and never
 wrap. No candidate or an empty result keeps the selection. Search, All/Unread,
-account and device stay active. A jump only moves the selection.
+account and device stay active. A jump only moves the selection. **G** selects
+an eligible displayed record number across conversation pages, with the same
+hidden input, cancellation and unavailable rules as the inbox.
 
 **U** shows only unread received results. **A** shows all results. Both keep the
 literal search and exact account/device scope. They also apply the same filter to
@@ -150,7 +158,7 @@ with no unread matches shows **0**. Browsing and filtering do not acknowledge ma
 existing explicit read and eligible online reply choices apply. On return, the
 same correspondent, filter and search remain active, with the original selection
 kept if still eligible. **B** returns to that correspondent inbox with the same
-canonical record selected, including after F/Z or D/H. An empty
+canonical record selected, including after F/Z, D/H or G. An empty
 result cannot select a different correspondent.
 
 In an online conversation matching the current independently verified peer, **W**
