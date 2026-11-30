@@ -503,7 +503,8 @@ fn retained_pin_controls(conversation: bool) {
     }
     fn check_reader_label(output: &str, label: &str, unicode: bool, failures: &mut Vec<String>) {
         let body = output.find("Body: ").unwrap();
-        if !output[..body].contains(&format!("{label}\r\n")) || output[..body].matches("Pin:").count() != 1
+        if !output[..body].contains(&format!("{label}\r\n"))
+            || output[..body].matches("Pin:").count() != 1
         {
             failures.push(format!(
                 "reader unicode={unicode}: expected {label} once before body, got {:?}",
