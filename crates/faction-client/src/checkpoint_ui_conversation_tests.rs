@@ -627,16 +627,51 @@ fn correspondent_control_child(helper: &str) {
 #[test]
 #[ignore = "owned bounded PTY subprocess for correspondent counts"]
 fn correspondent_counts_control_helper() {
-    retained_correspondent_controls(false);
+    retained_correspondent_controls(CorrespondentControl::Counts);
 }
 
 #[test]
 #[ignore = "owned bounded PTY subprocess for correspondent unread jumps"]
 fn correspondent_jumps_control_helper() {
-    retained_correspondent_controls(true);
+    retained_correspondent_controls(CorrespondentControl::Jumps);
 }
 
-fn retained_correspondent_controls(jumps: bool) {
+#[test]
+fn correspondent_unread_shortcut_opens_exact_group_and_restores_parent() {
+    correspondent_control_child("correspondent_unread_shortcut_helper");
+}
+
+#[test]
+fn correspondent_conversation_shortcut_returns_directly_to_exact_picker() {
+    correspondent_control_child("correspondent_conversation_shortcut_helper");
+}
+
+#[test]
+#[ignore = "owned bounded PTY subprocess for direct unread"]
+fn correspondent_unread_shortcut_helper() {
+    retained_correspondent_controls(CorrespondentControl::Unread);
+}
+
+#[test]
+#[ignore = "owned bounded PTY subprocess for direct conversation"]
+fn correspondent_conversation_shortcut_helper() {
+    retained_correspondent_controls(CorrespondentControl::Conversation);
+}
+
+#[derive(Clone, Copy)]
+enum CorrespondentControl {
+    Counts,
+    Jumps,
+    Unread,
+    Conversation,
+}
+
+fn retained_correspondent_controls(control: CorrespondentControl) {
+    let jumps = matches!(control, CorrespondentControl::Jumps);
+    let shortcut = matches!(
+        control,
+        CorrespondentControl::Unread | CorrespondentControl::Conversation
+    );
     use super::{LocalTerminal, Screen, inbox::Search, now};
     use faction_client::{
         mail_checkpoint::{CheckpointVault, Wire},
@@ -680,9 +715,11 @@ fn retained_correspondent_controls(jumps: bool) {
     let mut failures = Vec::new();
     // Empty and disabled pickers must leave D/H inert without opening anything.
     for unicode in [false, true] {
-        let output = correspondent_pty(&mut vault, &root.0, unicode, b"cdhDHbb", false);
+        let output = correspondent_pty(&mut vault, &root.0, unicode, b"cdhDHutUTbb", false, false);
         assert!(output.contains("No retained correspondents."));
         assert!(!output.contains("[LOCAL CORRESPONDENT INBOX]"));
+        assert!(!output.contains("[LOCAL CONVERSATION]"));
+        assert!(!output.contains("Unread unknown; tracking disabled."));
     }
     for ordinal in 0..9u32 {
         if ordinal != 0 {
@@ -767,8 +804,121 @@ fn retained_correspondent_controls(jumps: bool) {
         }
         for unicode in [false, true] {
             let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+            if shortcut {
+                let conversation = matches!(control, CorrespondentControl::Conversation);
+                let cases: &[(&[u8], u32, &str)] = if conversation {
+                    &[
+                        (b"cntbbb", 2, "Page 2/2; selection 7/9"),
+                        (b"ctfbbb", 8, "Page 1/2; selection 1/9"),
+                    ]
+                } else {
+                    &[
+                        (b"cnubbb", 2, "Page 2/2; selection 7/9"),
+                        (b"cnjubbb", 1, "Page 2/2; selection 8/9"),
+                    ]
+                };
+                for &(keys, ordinal, picker_page) in cases {
+                    let output =
+                        correspondent_pty(&mut vault, &root.0, unicode, keys, tracked, true);
+                    assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+                    assert!(!output.contains("[LOCAL INBOX RECORD]"));
+                    let title = if conversation {
+                        "[LOCAL CONVERSATION]"
+                    } else {
+                        "[LOCAL CORRESPONDENT INBOX]"
+                    };
+                    if !conversation && !tracked {
+                        if output.contains(title)
+                            || !output.contains("Unread unknown; tracking disabled.")
+                        {
+                            failures.push(format!(
+                                "U disabled must stay at picker unicode={unicode}: {output:?}"
+                            ));
+                        }
+                    } else if let Some(child) = output.split(title).nth(1) {
+                        let child = child
+                            .split("---------------------------------------\r\n")
+                            .next()
+                            .unwrap();
+                        let device = 2_147_483_600 + ordinal;
+                        assert!(child.contains("same@away.test"));
+                        assert!(
+                            !child.contains("Local search active.") && !child.contains(" / Search"),
+                            "fresh child query: {child:?}"
+                        );
+                        if conversation {
+                            assert!(child.contains(&format!("D{device} / All")));
+                            if ordinal == 2 {
+                                assert!(child.contains("Page 1/1; selection 1/1"));
+                                assert!(child.contains("hidden body 2/0"));
+                                assert!(!child.contains("hidden body 8/"));
+                            } else {
+                                assert!(child.contains("Page 2/2; selection 3/3"));
+                            }
+                            assert!(child.starts_with(if ordinal == 8 {
+                                " Pin: matching"
+                            } else {
+                                " Pin: unavailable"
+                            }));
+                            assert!(
+                                !output.contains("[LOCAL CORRESPONDENT INBOX]"),
+                                "T must return directly to picker"
+                            );
+                            if ordinal == 8 {
+                                let first = output.find("hidden body 8/0").unwrap();
+                                let second = output.find("hidden body 8/1").unwrap();
+                                assert!(first < second, "local append preview order");
+                            }
+                        } else {
+                            assert!(child.contains(&format!("Device: {device}")));
+                            assert!(child.contains("Unread received; newest first"));
+                            if ordinal == 1 {
+                                assert!(child.contains("No unread received records."));
+                                assert!(child.contains("Page 0/0; selection 0/0"));
+                            } else {
+                                assert!(child.contains("Page 1/1; selection 1/1"));
+                                assert!(child.contains("UNREAD"));
+                            }
+                        }
+                    } else {
+                        failures.push(format!("shortcut missing {title} unicode={unicode} tracked={tracked} ordinal={ordinal}"));
+                    }
+                    let picker_frames = output
+                        .split("[LOCAL CORRESPONDENTS]")
+                        .skip(1)
+                        .collect::<Vec<_>>();
+                    let returned = picker_frames.last().unwrap();
+                    assert!(
+                        returned.contains(picker_page),
+                        "picker return page: {returned:?}"
+                    );
+                    assert!(returned.lines().any(|line| line.starts_with("> ")
+                        && line.contains(&format!("D{} ", 2_147_483_600 + ordinal))));
+                    for frame in picker_frames {
+                        let frame = frame
+                            .split("---------------------------------------\r\n")
+                            .next()
+                            .unwrap();
+                        assert!(frame.lines().count() <= 23);
+                        assert!(
+                            frame
+                                .lines()
+                                .all(|row| faction_terminal::text::width(row) <= 39)
+                        );
+                        assert!(frame.trim_end().ends_with("[B] Back"));
+                        assert!(frame.contains("[U] Unread inbox  [T] Conversation"));
+                    }
+                }
+                // Enter/O remains an ordinary fresh All grouped inbox.
+                let output =
+                    correspondent_pty(&mut vault, &root.0, unicode, b"cnobbb", tracked, true);
+                let child = output.split("[LOCAL CORRESPONDENT INBOX]").nth(1).unwrap();
+                assert!(child.contains("Device: 2147483602\r\nAll retained; newest first"));
+                assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+                continue;
+            }
             let keys: &[u8] = if jumps { b"cddddhhhhnpobb b" } else { b"cnpbb" };
-            let output = correspondent_pty(&mut vault, &root.0, unicode, keys, tracked);
+            let output = correspondent_pty(&mut vault, &root.0, unicode, keys, tracked, false);
             assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
             assert!(!output.contains("[LOCAL INBOX RECORD]"));
             assert!(!output.contains("hidden body"));
@@ -845,12 +995,12 @@ fn retained_correspondent_controls(jumps: bool) {
     }
     // A deliberate full-reader acknowledgement refreshes the exact group on return.
     // Each terminal mode acknowledges its own positive group.
-    {
+    if !shortcut {
         for (unicode, steps, number, ordinal) in [(false, 3, 4, 5), (true, 6, 7, 2)] {
             let mut keys = vec![b'c'];
             keys.extend(std::iter::repeat_n(b'j', steps));
             keys.extend_from_slice(b"oo");
-            let output = correspondent_pty(&mut vault, &root.0, unicode, &keys, true);
+            let output = correspondent_pty(&mut vault, &root.0, unicode, &keys, true, false);
             let after = output
                 .split("Acknowledged on this device only")
                 .nth(1)
@@ -894,14 +1044,23 @@ fn retained_correspondent_controls(jumps: bool) {
         unicode: bool,
         keys: &[u8],
         tracked: bool,
+        parent_matching: bool,
     ) -> String {
         use std::time::Duration;
         let mut list = Inbox::new(Screen::inbox_group_entries(vault, None).unwrap());
         if tracked {
             assert!(list.filter(Filter::Unread));
         }
-        let mut query = Search::parse(b"parent query has no matching records").unwrap();
+        let query_text: &[u8] = if parent_matching {
+            b"fixture subject"
+        } else {
+            b"parent query has no matching records"
+        };
+        let mut query = Search::parse(query_text).unwrap();
         list.search(Screen::inbox_matches(vault, &query).unwrap());
+        if parent_matching {
+            list.select_index(2);
+        }
         let initial = list.selected();
         let (master, slave) = faction_client_pty::open(24, 40).unwrap();
         let mut input = std::fs::File::from(master);
@@ -949,7 +1108,7 @@ fn retained_correspondent_controls(jumps: bool) {
             list.mode(),
             if tracked { Filter::Unread } else { Filter::All }
         );
-        assert!(query.matches("", "", "parent query has no matching records"));
+        assert!(query.matches("", "", std::str::from_utf8(query_text).unwrap()));
         let output = std::fs::read_to_string(capture).unwrap();
         assert!(!output.contains("parent query has no matching records"));
         assert!(
@@ -959,6 +1118,17 @@ fn retained_correspondent_controls(jumps: bool) {
                 .unwrap()
                 .contains("Local search active.")
         );
+        if let Some(sink) = std::env::var_os("FACTION430_CAPTURE_DIR") {
+            let sink = std::path::PathBuf::from(sink);
+            std::fs::write(
+                sink.join(format!(
+                    "unicode-{unicode}-tracked-{tracked}-{}.txt",
+                    hex(keys)
+                )),
+                &output,
+            )
+            .unwrap();
+        }
         output
     }
 }

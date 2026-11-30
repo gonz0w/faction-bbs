@@ -754,6 +754,7 @@ impl Screen<'_> {
         );
         drop(peers);
         let mut decoder = Decoder::new();
+        let mut unknown = false;
         loop {
             self.print("\r\n---------------------------------------\r\n[LOCAL CORRESPONDENTS]\r\nRetained device groups; newest first.\r\nNo contact or key-continuity claim.\r\n")?;
             self.print("U: unread here; ?: tracking disabled\r\n")?;
@@ -767,6 +768,9 @@ impl Screen<'_> {
                 },
                 groups.len()
             ))?;
+            if unknown {
+                self.print("Unread unknown; tracking disabled.\r\n")?;
+            }
             if groups.visible().is_empty() {
                 self.print("No retained correspondents.\r\n")?;
             }
@@ -784,7 +788,7 @@ impl Screen<'_> {
                 self.print("\r\n")?;
             }
             self.print(
-                "[Up/Down J/K] Select  [N/P] Page\r\n[D/H] Unread  [Enter/O] Open  [B] Back\r\n",
+                "[U] Unread inbox  [T] Conversation\r\n[Up/Down J/K] Select  [N/P] Page\r\n[D/H] Unread  [Enter/O] Open  [B] Back\r\n",
             )?;
             loop {
                 let Some(key) = decoder.feed(self.byte()?, Instant::now()) else {
@@ -798,9 +802,38 @@ impl Screen<'_> {
                     Key::Hotkey(b'D') => groups.unread(true),
                     Key::Hotkey(b'H') => groups.unread(false),
                     Key::Hotkey(b'B') => return Ok(()),
-                    Key::Enter | Key::Hotkey(b'O') => {
+                    Key::Enter | Key::Hotkey(b'O' | b'U' | b'T') => {
                         if let Some(index) = groups.selected() {
-                            self.inbox_list(v, online, exchange, Some(index))?;
+                            unknown =
+                                key == Key::Hotkey(b'U') && v.read_summary()?.unread.is_none();
+                            if unknown {
+                                break;
+                            }
+                            let mut list =
+                                inbox::Inbox::new(Self::inbox_group_entries(v, Some(index))?);
+                            let mut search = inbox::Search::default();
+                            if key == Key::Hotkey(b'U') {
+                                list.filter(inbox::Filter::Unread);
+                            }
+                            if key == Key::Hotkey(b'T') {
+                                self.conversation(
+                                    v,
+                                    online,
+                                    exchange,
+                                    index,
+                                    &mut list,
+                                    &mut search,
+                                )?;
+                            } else {
+                                self.inbox_view(
+                                    v,
+                                    online,
+                                    exchange,
+                                    Some(index),
+                                    &mut list,
+                                    &mut search,
+                                )?;
+                            }
                             let peers = v
                                 .history()?
                                 .iter()
