@@ -127,6 +127,11 @@ A group does not verify a contact or establish continuity with an older key.
 Use arrows or J/K to select, N/P to page, and Enter/O to open the ordinary All
 inbox. **U** opens the selected account and device directly in Unread. **T** opens
 its retained conversation directly in All. Both start without a search.
+In an online picker, **W: Write fresh text** opens the multiline writer for the
+selected group when its exact account, device and key match the current
+independently verified peer. Cancel or queue returns to that same group. A queued
+message uses normal newest-first ordering and paging. B restores the original
+inbox's filter, search and eligible selection.
 Each page has up to six entries. The complete device number precedes an inert
 account preview. A `~` indicates shortened text. Open a record to inspect its
 existing peer details.
@@ -152,6 +157,11 @@ Inside a correspondent inbox, **U** shows that group's unread received messages;
 Disabled read tracking still shows unknown. Acknowledging the last unread record
 leaves an empty unread view for that group. Browsing and filtering acknowledge
 nothing and do not connect to your home.
+In an eligible online grouped inbox, **W: Write fresh text** opens the same
+[local writer](online-mail.md#write-a-multiline-message). Review the recipient,
+key and content, then enter a fresh **queue** confirmation to save encrypted
+ciphertext locally. Cancel or queue preserves the group, filter, search and
+eligible selection. The sent record follows the current filter and search.
 
 **B** returns from the grouped inbox or a conversation opened directly with T
 to the selected correspondent on the same picker page after passive browsing.
