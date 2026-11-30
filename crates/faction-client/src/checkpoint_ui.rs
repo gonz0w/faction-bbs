@@ -153,6 +153,29 @@ fn now() -> io::Result<u64> {
         .map(|d| d.as_secs())
         .map_err(|_| invalid())
 }
+
+/// Local presentation only: neither protocol readiness nor reply authority.
+fn local_peer_pin(state: &Inspection<'_>, record: &Record, time: Option<u64>) -> &'static str {
+    let Some(time) = time else {
+        return "Pin: unavailable";
+    };
+    if state.history_only || time < state.created || time > state.expires {
+        return "Pin: unavailable";
+    }
+    let Some(peer) = state
+        .peer
+        .as_ref()
+        .filter(|peer| peer.address == record.address && peer.device == record.device)
+    else {
+        return "Pin: unavailable";
+    };
+    match (peer.revoked, peer.identity == &record.identity) {
+        (true, true) => "Pin: revoked",
+        (true, false) => "Pin: unavailable",
+        (false, true) => "Pin: matching",
+        (false, false) => "Pin: different",
+    }
+}
 // A plain terminal guard keeps the existing v1/SSH terminal behavior unchanged.
 struct LocalTerminal {
     input: std::fs::File,
@@ -1005,9 +1028,14 @@ impl Screen<'_> {
         let mut model = conversation::Conversation::new(list);
         let mut decoder = Decoder::new();
         loop {
-            self.print(
-                "\r\n---------------------------------------\r\n[LOCAL CONVERSATION]\r\nPeer: ",
-            )?;
+            self.print("\r\n---------------------------------------\r\n[LOCAL CONVERSATION]")?;
+            if let Some(entry) = model.selected() {
+                let label =
+                    local_peer_pin(&v.inspection()?, &v.history()?[entry.index], now().ok());
+                self.print(" ")?;
+                self.print(label)?;
+            }
+            self.print("\r\nPeer: ")?;
             let peer = &v.history()?[group];
             self.print(&inbox::compact(&peer.address, self.unicode, 33))?;
             self.print(&format!(
@@ -1221,6 +1249,8 @@ impl Screen<'_> {
             record.device, record.sent_at
         ))?;
         self.show("Subject: ", &record.subject)?;
+        self.print(local_peer_pin(&v.inspection()?, record, now().ok()))?;
+        self.print("\r\n")?;
         if !self.body(&record.body)? {
             return Ok(());
         }

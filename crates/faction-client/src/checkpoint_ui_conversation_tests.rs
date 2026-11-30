@@ -15,6 +15,571 @@ fn indices(model: &Conversation) -> Vec<usize> {
 }
 
 #[test]
+fn retained_reader_reports_exact_local_pin_without_writing() {
+    correspondent_control_child("retained_reader_pin_helper");
+}
+
+#[test]
+fn local_pin_clock_bounds_and_recovery_are_presentation_only() {
+    correspondent_control_child("local_pin_clock_helper");
+}
+
+#[test]
+#[ignore = "owned deterministic subprocess for local pin clock boundaries"]
+fn local_pin_clock_helper() {
+    use faction_client::{
+        mail_checkpoint::CheckpointVault,
+        mail_data::{Data, hex},
+        mail_vault::Store,
+    };
+    use faction_omemo::Device;
+    use std::os::unix::fs::PermissionsExt;
+    struct Owned(std::path::PathBuf);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = Owned(
+        std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("faction427-clock-OWNED-{}", hex(&random))),
+    );
+    std::fs::create_dir(&root.0).unwrap();
+    std::fs::set_permissions(&root.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(root.0.join("OWNED"), b"synthetic pin clock controls\n").unwrap();
+    let (mut vault, _) = CheckpointVault::create(
+        Store::at(&root.0.join("vault"), true).unwrap(),
+        Data::new("alice@home.test".into()).unwrap(),
+        b"synthetic clock password",
+        101,
+        100,
+    )
+    .unwrap();
+    let remote = Device::fresh().unwrap().bundle().unwrap();
+    vault
+        .enroll(
+            "bob@away.test",
+            202,
+            &format!("ed25519:{}", hex(&remote.identity)),
+            100,
+        )
+        .unwrap();
+    vault.start(&remote, 100).unwrap();
+    vault.queue([1; 16], "clock", "body", 100, 100).unwrap();
+    let before = std::fs::read(root.0.join("vault/mail.fkv")).unwrap();
+    let record = &vault.history().unwrap()[0];
+    let mut state = vault.inspection().unwrap();
+    state.expires = 200;
+    for (clock, expected) in [
+        (None, "Pin: unavailable"),
+        (Some(99), "Pin: unavailable"),
+        (Some(100), "Pin: matching"),
+        (Some(150), "Pin: matching"),
+        (Some(200), "Pin: matching"),
+        (Some(201), "Pin: unavailable"),
+    ] {
+        assert_eq!(super::local_peer_pin(&state, record, clock), expected);
+    }
+    state.started = false;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: matching"
+    );
+    let other_key = [0; 32];
+    state.peer.as_mut().unwrap().identity = &other_key;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: different"
+    );
+    for clock in [None, Some(99), Some(201)] {
+        assert_eq!(
+            super::local_peer_pin(&state, record, clock),
+            "Pin: unavailable"
+        );
+    }
+    state.peer.as_mut().unwrap().revoked = true;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: unavailable"
+    );
+    state.peer.as_mut().unwrap().identity = &remote.identity;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: revoked"
+    );
+    for clock in [None, Some(99), Some(201)] {
+        assert_eq!(
+            super::local_peer_pin(&state, record, clock),
+            "Pin: unavailable"
+        );
+    }
+    state.history_only = true;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: unavailable"
+    );
+    state.peer.as_mut().unwrap().revoked = false;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: unavailable"
+    );
+    state.history_only = false;
+    state.peer.as_mut().unwrap().address = "other@away.test";
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: unavailable"
+    );
+    state.peer.as_mut().unwrap().address = "bob@away.test";
+    state.peer.as_mut().unwrap().device = 203;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: unavailable"
+    );
+    state.peer = None;
+    assert_eq!(
+        super::local_peer_pin(&state, record, Some(150)),
+        "Pin: unavailable"
+    );
+    assert_eq!(
+        std::fs::read(root.0.join("vault/mail.fkv")).unwrap(),
+        before
+    );
+    drop(vault);
+    let path = root.0.clone();
+    drop(root);
+    assert!(!path.exists(), "owned clock fixture teardown");
+    println!("owned deterministic pin clock fixture removed");
+}
+
+#[test]
+fn conversation_pin_follows_selected_identity_and_reader() {
+    correspondent_control_child("conversation_selected_pin_helper");
+}
+
+#[test]
+#[ignore = "owned bounded PTY subprocess for retained reader pin context"]
+fn retained_reader_pin_helper() {
+    retained_pin_controls(false);
+}
+
+#[test]
+#[ignore = "owned bounded PTY subprocess for selected conversation pin context"]
+fn conversation_selected_pin_helper() {
+    retained_pin_controls(true);
+}
+
+fn retained_pin_controls(conversation: bool) {
+    use super::{LocalTerminal, Screen, inbox::Search, now};
+    use faction_client::{
+        mail_checkpoint::{CheckpointVault, Wire},
+        mail_data::{Data, hex},
+        mail_vault::Store,
+    };
+    use faction_omemo::{Device, sce};
+    use std::{
+        io::Write,
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+    struct Owned(std::path::PathBuf);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            assert!(self.0.join("OWNED").is_file());
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).unwrap();
+    let root = Owned(
+        std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("faction427-428-OWNED-{}", hex(&random))),
+    );
+    std::fs::create_dir(&root.0).unwrap();
+    std::fs::set_permissions(&root.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(root.0.join("OWNED"), b"synthetic local pin PTY controls\n").unwrap();
+    let path = root.0.join("vault");
+    let time = now().unwrap();
+    let (mut vault, _) = CheckpointVault::create(
+        Store::at(&path, true).unwrap(),
+        Data::new("alice@home.test".into()).unwrap(),
+        b"synthetic pin password",
+        101,
+        time,
+    )
+    .unwrap();
+    let mut identities = Vec::new();
+    let mut failures = Vec::new();
+    for generation in 0..2 {
+        if generation == 1 {
+            vault.discard_pending().unwrap();
+            vault.fresh_device(102, time).unwrap();
+            if !conversation {
+                reader_labels(
+                    &mut vault,
+                    &root.0,
+                    &["Pin: unavailable"; 2],
+                    &identities,
+                    &mut failures,
+                );
+            }
+        }
+        let mut peer = Device::fresh().unwrap();
+        let local = vault.bundle().unwrap();
+        let remote = peer.bundle().unwrap();
+        identities.push(hex(&remote.identity));
+        identities.push(hex(&local.identity));
+        vault
+            .enroll(
+                "bob@away.test",
+                202,
+                &format!("ed25519:{}", hex(&remote.identity)),
+                time,
+            )
+            .unwrap();
+        // A cold but in-date current pin is still comparable; no send target is needed.
+        if generation == 1 && !conversation {
+            assert!(!vault.inspection().unwrap().started);
+            reader_labels(
+                &mut vault,
+                &root.0,
+                &["Pin: different"; 2],
+                &identities,
+                &mut failures,
+            );
+        }
+        peer.trust(&format!("ed25519:{}", hex(&local.identity)))
+            .unwrap();
+        peer.start(&local).unwrap();
+        let plain = sce::encode(
+            "bob@away.test",
+            "alice@home.test",
+            time,
+            "received selected",
+            "private body λ界",
+        )
+        .unwrap();
+        let incoming = peer.seal(&plain).unwrap();
+        vault
+            .receive(
+                &Wire {
+                    namespace: "urn:xmpp:omemo:2".into(),
+                    from: "bob@away.test".into(),
+                    to: "alice@home.test".into(),
+                    device: 202,
+                    to_device: 101 + generation,
+                    identity: remote.identity,
+                    sent_at: time,
+                    key: incoming.key,
+                    prekey: incoming.prekey,
+                    payload: incoming.payload,
+                },
+                time,
+            )
+            .unwrap();
+        vault
+            .queue(
+                [1 + generation as u8; 16],
+                "sent selected",
+                "sent bounded body",
+                time,
+                time,
+            )
+            .unwrap();
+        if generation == 0 {
+            vault.enable_read_tracking().unwrap();
+            if !conversation {
+                reader_labels(
+                    &mut vault,
+                    &root.0,
+                    &["Pin: matching"; 2],
+                    &identities,
+                    &mut failures,
+                );
+            }
+        }
+    }
+    if conversation {
+        for unicode in [false, true] {
+            let before = std::fs::read(path.join("mail.fkv")).unwrap();
+            let mut list = Inbox::new(Screen::inbox_group_entries(&vault, Some(0)).unwrap());
+            list.select_index(3);
+            let mut query = Search::default();
+            let output = pin_pty(
+                &root.0,
+                unicode,
+                b"fo",
+                &[
+                    ("Type read to acknowledge locally", 1, b"\r"),
+                    ("Enter to return: ", 1, b"\r"),
+                    ("[LOCAL CONVERSATION]", 3, b"zo"),
+                    ("Enter to return: ", 2, b"\rb"),
+                ],
+                |screen| screen.conversation(&mut vault, false, None, 0, &mut list, &mut query),
+            );
+            assert_eq!(
+                list.selected().unwrap().index,
+                3,
+                "canonical Back selection"
+            );
+            assert_eq!(list.mode(), Filter::All);
+            assert!(!query.active());
+            assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), before);
+            let frames = output
+                .split("---------------------------------------\r\n")
+                .filter(|f| f.starts_with("[LOCAL CONVERSATION]"))
+                .collect::<Vec<_>>();
+            assert_eq!(frames.len(), 5);
+            for (frame, (label, selected)) in frames.iter().zip([
+                ("Pin: matching", 4),
+                ("Pin: different", 1),
+                ("Pin: different", 1),
+                ("Pin: matching", 4),
+                ("Pin: matching", 4),
+            ]) {
+                let draw = frame.split("\r\n\r\n").next().unwrap();
+                if !draw.lines().next().unwrap().ends_with(label) {
+                    failures.push(format!("conversation unicode={unicode} selection={selected}: expected title {label}, got {:?}", draw.lines().next()));
+                }
+                assert!(draw.lines().count() <= 23);
+                assert!(
+                    draw.lines()
+                        .all(|row| faction_terminal::text::width(row) <= 39)
+                );
+                assert!(draw.contains("Peer: bob@away.test\r\nD202 / All\r\n"));
+                assert!(draw.contains(&format!("selection {selected}/4 [G] Go\r\n")));
+                assert!(draw.contains(&format!("> {selected:02} ")));
+                assert!(draw.contains("[Up/Down J/K] [N/P] [F/Z] [D/H] Unread\r\n"));
+                assert!(draw.contains("[Enter/O] Open  [S] Search\r\n[B] Back"));
+            }
+            let records = output
+                .split("[LOCAL INBOX RECORD]\r\n")
+                .skip(1)
+                .collect::<Vec<_>>();
+            assert_eq!(records.len(), 2);
+            for (record, label) in records.iter().zip(["Pin: different", "Pin: matching"]) {
+                check_reader_label(record, label, unicode, &mut failures);
+            }
+            check_private(&output, &identities);
+            // A successful filter with zero results has no selected-record label.
+            query = Search::parse(b"no matching retained text").unwrap();
+            list.search(Screen::inbox_matches(&vault, &query).unwrap());
+            let empty = pin_pty(&root.0, unicode, b"b", &[], |screen| {
+                screen.conversation(&mut vault, false, None, 0, &mut list, &mut query)
+            });
+            assert!(empty.contains("[LOCAL CONVERSATION]\r\n"));
+            assert!(!empty.contains("Pin:"));
+            assert!(empty.contains("No eligible retained records."));
+            assert!(empty.contains("D202 / All / Search\r\n"));
+            assert!(empty.contains("[O] Open [S] Search [L] Clear search\r\n[B] Back"));
+            assert_eq!(list.selected(), None);
+            assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), before);
+        }
+    } else {
+        reader_labels(
+            &mut vault,
+            &root.0,
+            &[
+                "Pin: different",
+                "Pin: different",
+                "Pin: matching",
+                "Pin: matching",
+            ],
+            &identities,
+            &mut failures,
+        );
+        let backup_path = root.0.join("history-only");
+        vault.backup(&backup_path).unwrap();
+        let mut backup = CheckpointVault::unlock(
+            Store::at(&backup_path, false).unwrap(),
+            b"synthetic pin password",
+            false,
+        )
+        .unwrap();
+        assert!(backup.inspection().unwrap().history_only);
+        reader_labels(
+            &mut backup,
+            &root.0,
+            &["Pin: unavailable"; 4],
+            &identities,
+            &mut failures,
+        );
+        vault.revoke().unwrap();
+        reader_labels(
+            &mut vault,
+            &root.0,
+            &[
+                "Pin: unavailable",
+                "Pin: unavailable",
+                "Pin: revoked",
+                "Pin: revoked",
+            ],
+            &identities,
+            &mut failures,
+        );
+        vault.discard_pending().unwrap();
+        for (local_device, account, device) in
+            [(103, "bob@away.test", 203), (104, "other@away.test", 202)]
+        {
+            vault.fresh_device(local_device, time).unwrap();
+            let remote = Device::fresh().unwrap().bundle().unwrap();
+            vault
+                .enroll(
+                    account,
+                    device,
+                    &format!("ed25519:{}", hex(&remote.identity)),
+                    time,
+                )
+                .unwrap();
+            identities.push(hex(&remote.identity));
+            reader_labels(
+                &mut vault,
+                &root.0,
+                &["Pin: unavailable"; 4],
+                &identities,
+                &mut failures,
+            );
+        }
+    }
+    drop(vault);
+    let owned = root.0.clone();
+    drop(root);
+    assert!(!owned.exists(), "owned local pin fixture teardown");
+    println!("owned local pin fixture removed; classic/Unicode controls completed");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    fn reader_labels(
+        vault: &mut CheckpointVault,
+        root: &std::path::Path,
+        labels: &[&str],
+        identities: &[String],
+        failures: &mut Vec<String>,
+    ) {
+        let before = vault.read_summary().unwrap();
+        assert_eq!(vault.history().unwrap().len(), labels.len());
+        for unicode in [false, true] {
+            for (index, label) in labels.iter().enumerate() {
+                let entry = Screen::inbox_entries(vault)
+                    .unwrap()
+                    .into_iter()
+                    .find(|e| e.index == index)
+                    .unwrap();
+                let files = [
+                    root.join("vault/mail.fkv"),
+                    root.join("history-only/mail.fkv"),
+                ];
+                let bytes = files.iter().map(std::fs::read).collect::<Vec<_>>();
+                let received = vault.history().unwrap()[index].received_id().is_some();
+                let mut script: Vec<(&str, usize, &[u8])> = vec![];
+                if received {
+                    script.push(("Type read to acknowledge locally", 1, b"\r"));
+                }
+                script.push(("Enter to return: ", 1, b"\r"));
+                let output = pin_pty(root, unicode, b"", &script, |screen| {
+                    screen.inbox_record(vault, entry)
+                });
+                for (file, expected) in files.iter().zip(bytes) {
+                    if let Ok(expected) = expected {
+                        assert_eq!(std::fs::read(file).unwrap(), expected);
+                    }
+                }
+                check_reader_label(&output, label, unicode, failures);
+                assert_eq!(
+                    output.contains("Type read to acknowledge locally"),
+                    received
+                );
+                assert!(output.contains(&format!("local retained record {}\r\n", index + 1)));
+                assert!(!output.contains("Reply locally"));
+                assert!(!output.contains("Acknowledged on this device"));
+                check_private(&output, identities);
+            }
+        }
+        assert_eq!(vault.read_summary().unwrap(), before);
+    }
+    fn check_reader_label(output: &str, label: &str, unicode: bool, failures: &mut Vec<String>) {
+        let body = output.find("Body: ").unwrap();
+        if !output[..body].contains(&format!("{label}\r\n")) || output[..body].matches("Pin:").count() != 1
+        {
+            failures.push(format!(
+                "reader unicode={unicode}: expected {label} once before body, got {:?}",
+                &output[..body]
+            ));
+        }
+        // The original interactive prompt is wider; the record header and body fit classic width.
+        assert!(
+            output[..body]
+                .lines()
+                .all(|row| faction_terminal::text::width(row) <= 39)
+        );
+    }
+    fn check_private(output: &str, identities: &[String]) {
+        assert!(!output.contains("ed25519:"));
+        assert!(!output.contains("synthetic pin password"));
+        for identity in identities {
+            assert!(!output.contains(identity));
+        }
+    }
+    fn pin_pty(
+        root: &std::path::Path,
+        unicode: bool,
+        initial: &[u8],
+        script: &[(&str, usize, &[u8])],
+        action: impl FnOnce(&mut Screen<'_>) -> std::io::Result<()>,
+    ) -> String {
+        let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+        let mut input = std::fs::File::from(master);
+        let saved = rustix::termios::tcgetattr(&slave).unwrap();
+        let mut raw = saved.clone();
+        raw.make_raw();
+        rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw).unwrap();
+        let capture = root.join("pin-output");
+        let mut term = LocalTerminal {
+            input: slave.into(),
+            output: std::fs::File::create(&capture).unwrap(),
+            saved,
+        };
+        let result = std::thread::scope(|scope| {
+            let driver = scope.spawn(|| {
+                input.write_all(initial).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                for (needle, count, keys) in script {
+                    while std::fs::read_to_string(&capture)
+                        .unwrap()
+                        .matches(needle)
+                        .count()
+                        < *count
+                    {
+                        if Instant::now() >= deadline {
+                            input.write_all(&[3]).unwrap();
+                            return false;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    input.write_all(keys).unwrap();
+                }
+                true
+            });
+            let result = action(&mut Screen {
+                term: &mut term,
+                activity: Instant::now(),
+                unicode,
+            });
+            let completed = driver.join().unwrap();
+            assert!(completed, "bounded pin PTY driver cancelled with Ctrl-C");
+            result
+        });
+        drop(term);
+        result.unwrap();
+        std::fs::read_to_string(capture).unwrap()
+    }
+}
+
+#[test]
 fn correspondent_counts_cover_exact_retained_devices_and_refresh_after_ack() {
     correspondent_control_child("correspondent_counts_control_helper");
 }
