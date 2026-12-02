@@ -1743,8 +1743,8 @@ fn conversation_actual_interface_helper() {
             let (before_ack, after_ack) = output
                 .split_once("Acknowledged on this device only")
                 .unwrap();
-            assert!(before_ack.contains("[U/A] Unread/All  Unread: 1\r\n"));
-            assert!(after_ack.contains("[U/A] Unread/All  Unread: 0\r\n"));
+            assert!(before_ack.contains("[U/A/Y] Unread/All/Sent Unread: 1\r\n"));
+            assert!(after_ack.contains("[U/A/Y] Unread/All/Sent Unread: 0\r\n"));
             assert!(output.contains("No eligible retained records."));
             assert_eq!(before_summary.unread, Some(1));
         }
@@ -1979,6 +1979,28 @@ fn conversation_search_cancel_control_helper() {
     retained_search_controls(RetainedControls::Cancel(true));
 }
 
+#[test]
+fn inbox_sent_filter_keeps_search_scope_and_checkpoint() {
+    search_control_child("inbox_sent_filter_control_helper");
+}
+
+#[test]
+fn conversation_sent_filter_returns_canonical_parent_without_writing() {
+    search_control_child("conversation_sent_filter_control_helper");
+}
+
+#[test]
+#[ignore = "owned subprocess helper for inbox sent filter"]
+fn inbox_sent_filter_control_helper() {
+    retained_search_controls(RetainedControls::Sent(false));
+}
+
+#[test]
+#[ignore = "owned subprocess helper for conversation sent filter"]
+fn conversation_sent_filter_control_helper() {
+    retained_search_controls(RetainedControls::Sent(true));
+}
+
 #[derive(Clone, Copy)]
 enum RetainedControls {
     Search(bool),
@@ -1988,6 +2010,7 @@ enum RetainedControls {
     Count,
     Cancel(bool),
     Go(bool),
+    Sent(bool),
 }
 
 fn retained_search_controls(controls: RetainedControls) {
@@ -1998,7 +2021,8 @@ fn retained_search_controls(controls: RetainedControls) {
         RetainedControls::Filter
         | RetainedControls::Count
         | RetainedControls::Cancel(_)
-        | RetainedControls::Go(_) => (false, None, None),
+        | RetainedControls::Go(_)
+        | RetainedControls::Sent(_) => (false, None, None),
     };
     use super::{LocalTerminal, Screen, inbox::Search, now};
     use faction_client::{
@@ -2116,6 +2140,18 @@ fn retained_search_controls(controls: RetainedControls) {
                 )
                 .unwrap();
         }
+        if matches!(controls, RetainedControls::Sent(_)) && ordinal < 2 {
+            vault
+                .queue(
+                    [20 + ordinal as u8; 16],
+                    "other peer sent",
+                    QUERY,
+                    timestamp,
+                    timestamp,
+                )
+                .unwrap();
+            vault.acknowledge([20 + ordinal as u8; 16]).unwrap();
+        }
     }
     vault
         .queue(
@@ -2126,6 +2162,39 @@ fn retained_search_controls(controls: RetainedControls) {
             timestamp,
         )
         .unwrap();
+    if let RetainedControls::Sent(conversation) = controls {
+        vault.acknowledge([9; 16]).unwrap();
+        vault
+            .queue(
+                [10; 16],
+                "synthetic sent second",
+                QUERY,
+                timestamp,
+                timestamp,
+            )
+            .unwrap();
+        vault
+            .queue([11; 16], "sent outside query", "miss", timestamp, timestamp)
+            .unwrap();
+        let mut failures = retained_sent_controls(&mut vault, &path, &root.0, conversation, false);
+        vault.enable_read_tracking().unwrap();
+        vault
+            .mark_read(5, vault.history().unwrap()[5].received_id().unwrap())
+            .unwrap();
+        failures.extend(retained_sent_controls(
+            &mut vault,
+            &path,
+            &root.0,
+            conversation,
+            true,
+        ));
+        drop(vault);
+        let owned = root.0.clone();
+        drop(root);
+        assert!(!owned.exists(), "owned sent-filter fixture teardown");
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        return;
+    }
     if let Some(conversation) = unread {
         retained_unread_controls(&mut vault, &path, &root.0, conversation, false);
     }
@@ -2706,7 +2775,7 @@ fn retained_conversation_browsing_controls(
                 );
                 if matches!(controls, RetainedControls::Count) {
                     let count = if tracked { counts[n] } else { "unknown" };
-                    let expected = format!("[U/A] Unread/All  Unread: {count}\r\n");
+                    let expected = format!("[U/A/Y] Unread/All/Sent Unread: {count}\r\n");
                     if !frame.contains(&expected) {
                         failures.push(format!("{context} frame {n}: missing {expected:?}"));
                     }
@@ -3040,6 +3109,7 @@ fn retained_endpoint_controls(
                     (true, Filter::Unread) => 10,
                     (false, Filter::All) => 14,
                     (false, Filter::Unread) => 12,
+                    _ => unreachable!("endpoint control covers All and Unread"),
                 };
                 let frames = output
                     .split("---------------------------------------\r\n")
@@ -3462,7 +3532,7 @@ fn retained_go_controls(
                             "D202 / All / Search"
                         }));
                         assert!(draw.contains(&format!(
-                                "[U/A] Unread/All  Unread: {}",
+                                "[U/A/Y] Unread/All/Sent Unread: {}",
                                 list.eligible()
                                     .iter()
                                     .filter(|e| e.status == Status::Unread)
@@ -3500,6 +3570,247 @@ fn retained_go_controls(
                 assert!(!output.contains("[LOCAL INBOX RECORD]"));
                 assert!(!output.contains("Type read to acknowledge locally"));
                 assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+            }
+        }
+    }
+    failures
+}
+
+// Real PTYs, encrypted mixed history, exact account/device scope and literal search.
+// Aggregate failures only after owned teardown, so RED covers both display modes.
+fn retained_sent_controls(
+    vault: &mut faction_client::mail_checkpoint::CheckpointVault,
+    path: &std::path::Path,
+    root: &std::path::Path,
+    conversation: bool,
+    tracked: bool,
+) -> Vec<String> {
+    use super::{LocalTerminal, Screen, inbox::Search};
+    use std::{io::Write, time::Instant};
+    const QUERY: &str = "needleλ.*";
+    let canonical = std::fs::read(path.join("mail.fkv")).unwrap();
+    let mut failures = Vec::new();
+    for unicode in [false, true] {
+        for group in if conversation {
+            vec![Some(4)]
+        } else {
+            vec![None, Some(4)]
+        } {
+            // text, initial selection, start Unread, commands, final filter/index.
+            let mut scenarios = vec![
+                (
+                    QUERY,
+                    9,
+                    false,
+                    b"y".as_slice(),
+                    "Sent",
+                    Some(if conversation { 9 } else { 10 }),
+                ),
+                (QUERY, 4, false, b"Y", "Sent", Some(10)),
+                (QUERY, 10, false, b"y", "Sent", Some(10)),
+                (
+                    QUERY,
+                    9,
+                    false,
+                    b"yfzjdhNP",
+                    "Sent",
+                    Some(if conversation {
+                        10
+                    } else if group.is_some() {
+                        9
+                    } else {
+                        1
+                    }),
+                ),
+                ("synthetic record 5", 4, false, b"yjnpfzdh", "Sent", None),
+                ("absent", 4, false, b"y", "Sent", None),
+                ("", 4, false, b"y", "Sent", Some(11)),
+                (
+                    QUERY,
+                    9,
+                    false,
+                    b"ya",
+                    "All",
+                    Some(if conversation { 9 } else { 10 }),
+                ),
+                (
+                    QUERY,
+                    9,
+                    false,
+                    b"yu",
+                    if tracked { "Unread" } else { "Sent" },
+                    Some(if tracked {
+                        7
+                    } else if conversation {
+                        9
+                    } else {
+                        10
+                    }),
+                ),
+            ];
+            if tracked {
+                scenarios.push((QUERY, 4, true, b"y", "Sent", Some(10)));
+            }
+            for &(text, initial, start_unread, actions, expected_mode, expected) in &scenarios {
+                let mut list = Inbox::new(Screen::inbox_group_entries(vault, group).unwrap());
+                let mut query = Search::parse(text.as_bytes()).unwrap();
+                list.search(Screen::inbox_matches(vault, &query).unwrap());
+                if start_unread {
+                    assert!(list.filter(Filter::Unread));
+                }
+                list.select_index(initial);
+                let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+                let mut input = std::fs::File::from(master);
+                let saved = rustix::termios::tcgetattr(&slave).unwrap();
+                let mut raw = saved.clone();
+                raw.make_raw();
+                rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw)
+                    .unwrap();
+                let capture = root.join("sent-filter-output");
+                let mut term = LocalTerminal {
+                    input: slave.into(),
+                    output: std::fs::File::create(&capture).unwrap(),
+                    saved,
+                };
+                let mut keys = if conversation { vec![b't'] } else { vec![] };
+                keys.extend_from_slice(actions);
+                keys.extend_from_slice(if conversation { b"bb" } else { b"b" });
+                input.write_all(&keys).unwrap();
+                Screen {
+                    term: &mut term,
+                    activity: Instant::now(),
+                    unicode,
+                }
+                .inbox_view(vault, false, None, group, &mut list, &mut query)
+                .unwrap();
+                drop(term);
+                let output = std::fs::read_to_string(&capture).unwrap();
+                if let Some(sink) = std::env::var_os("FACTION436_CAPTURE_DIR") {
+                    use std::io::Write as _;
+                    let name = format!(
+                        "sent-c{conversation}-u{unicode}-t{tracked}-g{}-i{initial}-q{}-a{}.log",
+                        group.is_some(),
+                        text.len(),
+                        String::from_utf8_lossy(actions)
+                    );
+                    let mut capture = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(std::path::Path::new(&sink).join(name))
+                        .unwrap();
+                    capture.write_all(output.as_bytes()).unwrap();
+                }
+                let context = format!(
+                    "conversation={conversation} unicode={unicode} tracked={tracked} group={group:?} text={text:?} unread={start_unread} keys={actions:?}"
+                );
+                if format!("{:?}", list.mode()) != expected_mode
+                    || list.selected().map(|e| e.index) != expected
+                {
+                    failures.push(format!("{context}: mode/selection {:?}/{:?}, expected {expected_mode}/{expected:?}", list.mode(), list.selected()));
+                }
+                let heading = if conversation {
+                    "[LOCAL CONVERSATION]"
+                } else if group.is_some() {
+                    "[LOCAL CORRESPONDENT INBOX]"
+                } else {
+                    "[LOCAL INBOX]"
+                };
+                let frames: Vec<_> = output
+                    .split("---------------------------------------\r\n")
+                    .filter(|frame| frame.starts_with(heading))
+                    .collect();
+                if !frames.iter().any(|frame| {
+                    frame.contains(if conversation {
+                        "/ Sent"
+                    } else {
+                        "Sent retained; newest first"
+                    })
+                }) {
+                    failures.push(format!("{context}: missing Sent view"));
+                }
+                for frame in &frames {
+                    assert!(frame.lines().count() <= 23, "{context}: viewport rows");
+                    assert!(
+                        frame
+                            .lines()
+                            .all(|row| faction_terminal::text::width(row) <= 39),
+                        "{context}: viewport width"
+                    );
+                    assert!(frame.contains("[Up/Down J/K] [N/P] [F/Z] [D/H] Unread"));
+                    assert!(frame.contains("[B] Back"));
+                    if !frame.contains("[U/A/Y] Unread/All/Sent") {
+                        failures.push(format!("{context}: missing compact filter hint"));
+                    }
+                    if frame.contains("/ Sent") || frame.contains("Sent retained; newest first") {
+                        if frame.contains("RECEIVED") || frame.contains("synthetic record") {
+                            failures.push(format!("{context}: Sent included received record"));
+                        }
+                        if group.is_some() {
+                            assert!(!frame.contains("other peer sent"));
+                        }
+                        if conversation {
+                            assert!(frame.contains(if tracked {
+                                "Unread: 0\r\n"
+                            } else {
+                                "Unread: unknown\r\n"
+                            }));
+                            assert_eq!(
+                                frame.trim_end_matches(['\r', '\n']).lines().last(),
+                                Some("[B] Back")
+                            );
+                        }
+                    }
+                }
+                if expected_mode == "Sent" {
+                    let expected_indices: Vec<_> = vault
+                        .history()
+                        .unwrap()
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, record)| {
+                            (record.direction == faction_client::mail_checkpoint::Direction::Sent
+                                && group.is_none_or(|g| {
+                                    record.address == vault.history().unwrap()[g].address
+                                        && record.device == vault.history().unwrap()[g].device
+                                })
+                                && query.matches(&record.address, &record.subject, &record.body))
+                            .then_some(index)
+                        })
+                        .rev()
+                        .collect();
+                    if list.eligible().iter().map(|e| e.index).collect::<Vec<_>>()
+                        != expected_indices
+                    {
+                        failures.push(format!(
+                            "{context}: wrong eligible records {:?}, expected {expected_indices:?}",
+                            list.eligible()
+                        ));
+                    }
+                    if expected.is_none()
+                        && !frames.last().unwrap().contains(if conversation {
+                            "No eligible retained records."
+                        } else if query.active() {
+                            "No matching retained records."
+                        } else {
+                            "No sent retained records."
+                        })
+                    {
+                        failures.push(format!("{context}: missing truthful empty view"));
+                    }
+                }
+                assert_eq!(query.active(), !text.is_empty());
+                if query.active() {
+                    assert!(query.matches(text, "", ""));
+                }
+                assert!(!output.contains("[LOCAL INBOX RECORD]"));
+                assert!(!output.contains("Type read to acknowledge locally"));
+                assert_eq!(std::fs::read(path.join("mail.fkv")).unwrap(), canonical);
+                if conversation && let Some(index) = expected {
+                    let parent = output.rsplit("[LOCAL CORRESPONDENT INBOX]").next().unwrap();
+                    if !parent.contains(&format!("> {:02} ", index + 1)) {
+                        failures.push(format!("{context}: Back lost canonical selection"));
+                    }
+                }
             }
         }
     }
