@@ -735,6 +735,20 @@ impl Screen<'_> {
             }
         }
     }
+    #[cfg(feature = "network-mail")]
+    fn can_write_group(
+        v: &CheckpointVault,
+        online: bool,
+        exchange: Option<&HomeExchange<'_>>,
+        group: Option<usize>,
+    ) -> bool {
+        online
+            && exchange.zip(group).is_some_and(|(exchange, group)| {
+                now().ok().is_some_and(|time| {
+                    conversation::compose_target(v, exchange.settings, group, time).is_ok()
+                })
+            })
+    }
     fn correspondents(
         &mut self,
         v: &mut CheckpointVault,
@@ -787,6 +801,12 @@ impl Screen<'_> {
                 ))?;
                 self.print("\r\n")?;
             }
+            #[cfg(feature = "network-mail")]
+            let writing = Self::can_write_group(v, online, exchange, groups.selected());
+            #[cfg(feature = "network-mail")]
+            if writing {
+                self.print("[W] Write fresh text\r\n")?;
+            }
             self.print(
                 "[U] Unread inbox  [T] Conversation\r\n[Up/Down J/K] Select  [N/P] Page\r\n[D/H] Unread  [Enter/O] Open  [B] Back\r\n",
             )?;
@@ -802,6 +822,25 @@ impl Screen<'_> {
                     Key::Hotkey(b'D') => groups.unread(true),
                     Key::Hotkey(b'H') => groups.unread(false),
                     Key::Hotkey(b'B') => return Ok(()),
+                    #[cfg(feature = "network-mail")]
+                    Key::Hotkey(b'W') if writing => {
+                        self.write_message_in(
+                            v,
+                            None,
+                            Some((exchange.unwrap().settings, groups.selected().unwrap())),
+                        )?;
+                        let peers = v
+                            .history()?
+                            .iter()
+                            .map(|record| (record.address.as_str(), record.device))
+                            .collect::<Vec<_>>();
+                        groups.refresh_counts(
+                            &peers,
+                            &Self::inbox_entries(v)?,
+                            v.read_summary()?.unread.is_some(),
+                        );
+                        decoder = Decoder::new();
+                    }
                     Key::Enter | Key::Hotkey(b'O' | b'U' | b'T') => {
                         if let Some(index) = groups.selected() {
                             unknown =
@@ -963,6 +1002,12 @@ impl Screen<'_> {
             if exchange.is_some() {
                 self.print("[X] Home exchange\r\n")?;
             }
+            #[cfg(feature = "network-mail")]
+            let writing = Self::can_write_group(v, online, exchange, group);
+            #[cfg(feature = "network-mail")]
+            if writing {
+                self.print("[W] Write fresh text\r\n")?;
+            }
             self.print(if search.active() {
                 "[S] Search  [L] Clear search  [B] Back\r\n"
             } else {
@@ -1025,6 +1070,19 @@ impl Screen<'_> {
                         self.correspondents(v, online, exchange)?;
                         list.refresh_matching(
                             Self::inbox_entries(v)?,
+                            Self::inbox_matches(v, search)?,
+                        );
+                        decoder = Decoder::new();
+                    }
+                    #[cfg(feature = "network-mail")]
+                    Key::Hotkey(b'W') if writing => {
+                        self.write_message_in(
+                            v,
+                            None,
+                            Some((exchange.unwrap().settings, group.unwrap())),
+                        )?;
+                        list.refresh_matching(
+                            Self::inbox_group_entries(v, group)?,
                             Self::inbox_matches(v, search)?,
                         );
                         decoder = Decoder::new();
@@ -1123,12 +1181,7 @@ impl Screen<'_> {
                 "[Enter/O] Open  [S] Search\r\n"
             })?;
             #[cfg(feature = "network-mail")]
-            let writing = online
-                && exchange.is_some_and(|exchange| {
-                    now().ok().is_some_and(|time| {
-                        conversation::compose_target(v, exchange.settings, group, time).is_ok()
-                    })
-                });
+            let writing = Self::can_write_group(v, online, exchange, Some(group));
             #[cfg(feature = "network-mail")]
             let brief = if online {
                 exchange.and_then(|exchange| {

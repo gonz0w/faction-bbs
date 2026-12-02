@@ -871,3 +871,542 @@ fn conversation_compose_target_helper() {
         retain(&f);
     }
 }
+
+// Exercise both new surfaces through the real vault and a 40-column PTY.
+fn inbox_writer_view(
+    f: &mut Fixture,
+    online: bool,
+    unicode: bool,
+    group: Option<usize>,
+    filter: inbox::Filter,
+    drive: impl FnOnce(&mut Driver) + Send,
+) -> (io::Result<()>, String, inbox::Inbox) {
+    let (master, slave) = faction_client_pty::open(24, 40).unwrap();
+    let saved = rustix::termios::tcgetattr(&slave).unwrap();
+    let mut raw = saved.clone();
+    raw.make_raw();
+    rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw).unwrap();
+    let capture = f.root.join("writer-entry.private");
+    let mut term = LocalTerminal {
+        input: slave.into(),
+        output: std::fs::File::create(&capture).unwrap(),
+        saved,
+    };
+    let mut driver = Driver {
+        input: master.into(),
+        capture: capture.clone(),
+        offset: 0,
+    };
+    let mut list = inbox::Inbox::new(Screen::inbox_group_entries(&f.vault, group).unwrap());
+    list.filter(filter);
+    let mut search = inbox::Search::parse(b"keep").unwrap();
+    list.search(Screen::inbox_matches(&f.vault, &search).unwrap());
+    list.select_index(0);
+    let result = std::thread::scope(|scope| {
+        let driver = scope.spawn(move || {
+            drive(&mut driver);
+            driver
+        });
+        let exchange = HomeExchange::new(&f.settings);
+        let result = Screen {
+            term: &mut term,
+            activity: Instant::now(),
+            unicode,
+        }
+        .inbox_view(
+            &mut f.vault,
+            online,
+            online.then_some(&exchange),
+            group,
+            &mut list,
+            &mut search,
+        );
+        driver.join().unwrap();
+        result
+    });
+    drop(term);
+    assert!(search.matches("", "keep", ""));
+    assert!(!search.matches("", "hidden", ""));
+    (result, std::fs::read_to_string(capture).unwrap(), list)
+}
+
+#[test]
+fn grouped_inbox_verified_writer_cancel_queue_return() {
+    child("checkpoint_ui::foreground_tests::actions::grouped_inbox_verified_writer_helper");
+}
+#[test]
+#[ignore = "owned subprocess helper"]
+fn grouped_inbox_verified_writer_helper() {
+    verified_writer_controls(false);
+}
+#[test]
+fn correspondent_picker_verified_writer_cancel_queue_return() {
+    child("checkpoint_ui::foreground_tests::actions::correspondent_picker_verified_writer_helper");
+}
+#[test]
+#[ignore = "owned subprocess helper"]
+fn correspondent_picker_verified_writer_helper() {
+    verified_writer_controls(true);
+}
+fn verified_writer_controls(picker: bool) {
+    let mut missing = Vec::new();
+    for unicode in [false, true] {
+        for filter in [inbox::Filter::All, inbox::Filter::Unread] {
+            for queue in [false, true] {
+                let mut f = Fixture::new();
+                f.rotate("other@away.test", 303);
+                f.vault.fresh_device(103, f.time).unwrap();
+                f.remote = Device::fresh().unwrap();
+                let peer = f.remote.bundle().unwrap();
+                let local = f.vault.bundle().unwrap();
+                f.vault
+                    .enroll(
+                        "bob@away.test",
+                        202,
+                        &format!("ed25519:{}", hex(&peer.identity)),
+                        f.time,
+                    )
+                    .unwrap();
+                f.remote
+                    .trust(&format!("ed25519:{}", hex(&local.identity)))
+                    .unwrap();
+                f.remote.start(&local).unwrap();
+                let mut wire = f.wire("current replacement");
+                wire.sent_at = 0;
+                let checkpoint = f.vault.archive_checkpoint(f.time).unwrap();
+                f.vault
+                    .receive_archive(&checkpoint, "current-position", &wire, f.time)
+                    .unwrap();
+                assert!(conversation::compose_target(&f.vault, &f.settings, 5, f.time).is_ok());
+                retain(&f);
+                let root = f.root.clone();
+                let before = std::fs::read(f.root.join("vault/mail.fkv")).unwrap();
+                let cursor = f.vault.archive_checkpoint(f.time).unwrap();
+                let read = f.vault.read_summary().unwrap();
+                let identity = f.remote.bundle().unwrap().identity;
+                let (result, text, list) =
+                    inbox_writer_view(&mut f, true, unicode, (!picker).then_some(5), filter, |d| {
+                        d.wait("[B] Back");
+                        if picker {
+                            d.send(b"c");
+                            d.wait("[LOCAL CORRESPONDENTS]");
+                            d.wait("[B] Back");
+                            // The other retained device must not borrow bob's authority.
+                            d.send(b"j");
+                            d.wait("selection 2/2");
+                            d.wait("[B] Back");
+                            let capture = std::fs::read_to_string(&d.capture).unwrap();
+                            let frame =
+                                &capture[capture.rfind("[LOCAL CORRESPONDENTS]").unwrap()..];
+                            assert!(!frame.contains("[W] Write fresh text"));
+                            d.send(b"wk");
+                            d.wait("selection 1/2");
+                            d.wait("[B] Back");
+                        }
+                        let capture = std::fs::read_to_string(&d.capture).unwrap();
+                        let frame = capture
+                            .rsplit("---------------------------------------\r\n")
+                            .next()
+                            .unwrap();
+                        d.send(b"w");
+                        if frame.contains("[W] Write fresh text") {
+                            d.wait("CURRENT recipient: bob@away.test");
+                            d.wait(&format!("CURRENT device: 202 / ed25519:{}", hex(&identity)));
+                            d.wait("Subject (128 UTF-8 bytes): ");
+                            d.send("keep writer λ\r".as_bytes());
+                            d.wait("write> ");
+                            d.send(b"fresh first\r");
+                            d.wait("write> ");
+                            d.send(b"fresh second\r");
+                            d.wait("write> ");
+                            d.send(b".done\rqueue\r");
+                            d.wait("Review local multiline intent:");
+                            d.wait("CURRENT recipient: bob@away.test");
+                            d.wait(&format!("CURRENT device: 202 / ed25519:{}", hex(&identity)));
+                            d.wait("fresh first");
+                            d.wait("fresh second");
+                            d.wait("Type queue to persist encrypted ciphertext: ");
+                            std::thread::sleep(Duration::from_millis(75));
+                            assert_eq!(std::fs::read(root.join("vault/mail.fkv")).unwrap(), before);
+                            d.send(if queue { b"queue\r" } else { b"\r" });
+                            d.wait(if queue {
+                                "Queued durably; no delivery or read receipt."
+                            } else {
+                                "Writing cancelled; no ciphertext queued."
+                            });
+                            d.wait(if picker {
+                                "[LOCAL CORRESPONDENTS]"
+                            } else {
+                                "[LOCAL CORRESPONDENT INBOX]"
+                            });
+                            if picker {
+                                d.wait("selection 1/2");
+                                d.wait("> 01 D202");
+                            }
+                            d.wait("[B] Back");
+                        }
+                        d.send(b"b");
+                        if picker {
+                            d.wait("[LOCAL INBOX]");
+                            d.wait("[B] Back");
+                            d.send(b"b");
+                        }
+                    });
+                result.unwrap();
+                std::fs::write(
+                    f.root.join(format!(
+                        "writer-{picker}-{unicode}-{filter:?}-{queue}.private"
+                    )),
+                    &text,
+                )
+                .unwrap();
+                if !text.contains("[W] Write fresh text") {
+                    missing.push((unicode, filter, queue));
+                    drop(f);
+                    assert!(!root.exists(), "owned fixture must be torn down");
+                    continue;
+                }
+                assert!(
+                    !text.contains("HOME account password") && !text.contains("Suggested subject:")
+                );
+                assert_eq!(f.vault.archive_checkpoint(f.time).unwrap(), cursor);
+                assert_eq!(f.vault.read_summary().unwrap().unread, read.unread);
+                assert_eq!(list.mode(), filter);
+                assert_eq!(list.selected().unwrap().index, 0);
+                assert_eq!(
+                    list.eligible().len(),
+                    if filter == inbox::Filter::Unread {
+                        2
+                    } else {
+                        4 + usize::from(queue)
+                    }
+                );
+                let tail = &text[text
+                    .rfind(if picker {
+                        "[LOCAL INBOX]"
+                    } else {
+                        "[LOCAL CORRESPONDENT INBOX]"
+                    })
+                    .unwrap()..];
+                assert!(tail.contains("Local search active."));
+                if queue {
+                    let deliveries = f.vault.pending_deliveries(f.time).unwrap();
+                    assert_eq!(deliveries.len(), 1);
+                    let delivery = &deliveries[0];
+                    let row = &f.vault.history().unwrap()[6];
+                    assert_eq!(row.address, "bob@away.test");
+                    assert_eq!(row.device, 202);
+                    assert_eq!(row.identity, identity);
+                    assert_eq!(row.subject.as_str(), "keep writer λ");
+                    assert_eq!(row.body.as_str(), "fresh first\nfresh second");
+                    assert_eq!(row.operation(), delivery.operation);
+                    assert_eq!(delivery.wire.to, row.address);
+                    assert_eq!(delivery.wire.to_device, row.device);
+                    let plain = f
+                        .remote
+                        .open_pending(&faction_omemo::Message {
+                            key: delivery.wire.key.clone(),
+                            prekey: delivery.wire.prekey,
+                            payload: delivery.wire.payload.clone(),
+                        })
+                        .unwrap();
+                    let content = sce::decode(
+                        &plain,
+                        &delivery.wire.from,
+                        &delivery.wire.to,
+                        delivery.wire.sent_at,
+                    )
+                    .unwrap();
+                    assert_eq!(content.subject.as_str(), "keep writer λ");
+                    assert_eq!(content.body.as_str(), "fresh first\nfresh second");
+                    f.remote.abort().unwrap();
+                    f.save("writer-reopen");
+                    assert_eq!(
+                        f.open("writer-reopen").history().unwrap()[6].body.as_str(),
+                        "fresh first\nfresh second"
+                    );
+                } else {
+                    assert_eq!(
+                        std::fs::read(f.root.join("vault/mail.fkv")).unwrap(),
+                        before
+                    );
+                }
+                // Match the existing exact final footers and classic viewport bounds.
+                for frame in text
+                    .split("---------------------------------------\r\n")
+                    .filter(|frame| frame.starts_with("[LOCAL "))
+                {
+                    let footer = if frame.starts_with("[LOCAL CORRESPONDENTS]") {
+                        "[D/H] Unread  [Enter/O] Open  [B] Back"
+                    } else {
+                        "[S] Search  [L] Clear search  [B] Back"
+                    };
+                    let frame = &frame[..frame.find(footer).unwrap() + footer.len()];
+                    assert!(frame.lines().count() <= 23);
+                    assert_eq!(frame.matches("[B] Back").count(), 1);
+                    for row in frame.lines() {
+                        assert!(faction_terminal::text::width(row) <= 39, "wide row: {row}");
+                    }
+                }
+                drop(f);
+                assert!(!root.exists(), "owned fixture must be torn down");
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "missing verified writer entry: picker={picker}, cases={missing:?}"
+    );
+}
+
+#[test]
+fn inbox_picker_writer_refuses_offline_global_and_unverified_groups() {
+    child("checkpoint_ui::foreground_tests::actions::inbox_picker_writer_refusal_helper");
+}
+#[test]
+#[ignore = "owned subprocess helper"]
+fn inbox_picker_writer_refusal_helper() {
+    for unicode in [false, true] {
+        for picker in [false, true] {
+            for context in [
+                "offline",
+                "global",
+                "account",
+                "device",
+                "old-key",
+                "home",
+                "revoked",
+                "full",
+                "cold",
+                "history-only",
+            ] {
+                if picker && context == "global" {
+                    continue;
+                }
+                let mut f = Fixture::new();
+                match context {
+                    "account" => f.rotate("other@away.test", 202),
+                    "device" => f.rotate("bob@away.test", 203),
+                    "old-key" => {
+                        f.rotate("bob@away.test", 202);
+                        // The picker anchors the newest stored key: make it old while
+                        // retaining a different independently verified current key.
+                        if picker {
+                            f.remote = Device::fresh().unwrap();
+                            f.vault.discard_pending().unwrap();
+                            f.vault.fresh_device(103, f.time).unwrap();
+                            f.vault
+                                .enroll(
+                                    "bob@away.test",
+                                    202,
+                                    &format!(
+                                        "ed25519:{}",
+                                        hex(&f.remote.bundle().unwrap().identity)
+                                    ),
+                                    f.time,
+                                )
+                                .unwrap();
+                            f.vault.start(&f.remote.bundle().unwrap(), f.time).unwrap();
+                        }
+                    }
+                    "home" => f.settings.account = "other@home.test".into(),
+                    "revoked" => f.vault.revoke().unwrap(),
+                    "full" => {
+                        for n in 3..=8 {
+                            f.vault
+                                .queue([n; 16], "hidden", "body", f.time, f.time)
+                                .unwrap();
+                        }
+                    }
+                    "cold" => {
+                        f.vault.discard_pending().unwrap();
+                        f.vault.fresh_device(103, f.time).unwrap();
+                    }
+                    "history-only" => {
+                        f.vault.backup(&f.root.join("history-only")).unwrap();
+                        f.vault = f.open("history-only");
+                    }
+                    _ => {}
+                }
+                retain(&f);
+                let before = std::fs::read(f.root.join(if context == "history-only" {
+                    "history-only/mail.fkv"
+                } else {
+                    "vault/mail.fkv"
+                }))
+                .unwrap();
+                let group = (!picker && context != "global").then_some(0);
+                let (result, text, list) = inbox_writer_view(
+                    &mut f,
+                    context != "offline",
+                    unicode,
+                    group,
+                    inbox::Filter::Unread,
+                    |d| {
+                        d.wait("[B] Back");
+                        if picker {
+                            d.send(b"c");
+                            d.wait("[LOCAL CORRESPONDENTS]");
+                            d.wait("[B] Back");
+                            if matches!(context, "account" | "device") {
+                                d.send(b"j");
+                                d.wait("selection 2/2");
+                                d.wait("[B] Back");
+                            }
+                        }
+                        d.send(b"wb");
+                        if picker {
+                            d.wait("[LOCAL INBOX]");
+                            d.wait("[B] Back");
+                            d.send(b"b");
+                        }
+                    },
+                );
+                result.unwrap();
+                let selected = if picker {
+                    text.rsplit("[LOCAL CORRESPONDENTS]")
+                        .next()
+                        .unwrap()
+                        .split("[LOCAL INBOX]")
+                        .next()
+                        .unwrap()
+                } else {
+                    &text
+                };
+                assert!(
+                    !selected.contains("[W] Write fresh text"),
+                    "{context}, picker={picker}"
+                );
+                assert!(
+                    !text.contains("Subject (128 UTF-8 bytes): ")
+                        && !text.contains("HOME account password")
+                );
+                assert_eq!(list.mode(), inbox::Filter::Unread);
+                assert_eq!(list.selected().unwrap().index, 0);
+                assert_eq!(
+                    std::fs::read(f.root.join(if context == "history-only" {
+                        "history-only/mail.fkv"
+                    } else {
+                        "vault/mail.fkv"
+                    }))
+                    .unwrap(),
+                    before
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn correspondent_picker_writer_recency_refresh_preserves_exact_group() {
+    child("checkpoint_ui::foreground_tests::actions::correspondent_picker_writer_recency_helper");
+}
+#[test]
+#[ignore = "owned subprocess helper"]
+fn correspondent_picker_writer_recency_helper() {
+    for unicode in [false, true] {
+        for queue in [false, true] {
+            let mut f = Fixture::new();
+            let original = f.remote.export().unwrap();
+            // Put the verified group on page two without changing its retained key.
+            for device in 203..=208 {
+                f.vault.discard_pending().unwrap();
+                f.vault.fresh_device(device, f.time).unwrap();
+                f.remote = Device::fresh().unwrap();
+                let peer = f.remote.bundle().unwrap();
+                let local = f.vault.bundle().unwrap();
+                f.vault
+                    .enroll(
+                        "other@away.test",
+                        device,
+                        &format!("ed25519:{}", hex(&peer.identity)),
+                        f.time,
+                    )
+                    .unwrap();
+                f.remote
+                    .trust(&format!("ed25519:{}", hex(&local.identity)))
+                    .unwrap();
+                f.remote.start(&local).unwrap();
+                let mut wire = f.wire("hidden other group");
+                wire.sent_at = 0;
+                let checkpoint = f.vault.archive_checkpoint(f.time).unwrap();
+                f.vault
+                    .receive_archive(&checkpoint, &format!("group-{device}"), &wire, f.time)
+                    .unwrap();
+            }
+            f.remote = Device::import(&original).unwrap();
+            f.vault.fresh_device(209, f.time).unwrap();
+            let peer = f.remote.bundle().unwrap();
+            f.vault
+                .enroll(
+                    "bob@away.test",
+                    202,
+                    &format!("ed25519:{}", hex(&peer.identity)),
+                    f.time,
+                )
+                .unwrap();
+            f.vault.start(&peer, f.time).unwrap();
+            assert!(conversation::compose_target(&f.vault, &f.settings, 3, f.time).is_ok());
+            retain(&f);
+            let before = std::fs::read(f.root.join("vault/mail.fkv")).unwrap();
+            let (result, text, list) =
+                inbox_writer_view(&mut f, true, unicode, None, inbox::Filter::Unread, |d| {
+                    d.wait("[B] Back");
+                    d.send(b"c");
+                    d.wait("[LOCAL CORRESPONDENTS]");
+                    d.wait("[B] Back");
+                    d.send(b"n");
+                    d.wait("Page 2/2; selection 7/7");
+                    d.wait("> 07 D202");
+                    d.wait("[B] Back");
+                    let capture = std::fs::read_to_string(&d.capture).unwrap();
+                    if capture[capture.rfind("[LOCAL CORRESPONDENTS]").unwrap()..]
+                        .contains("[W] Write fresh text")
+                    {
+                        d.send(b"w");
+                        d.wait("Subject (128 UTF-8 bytes): ");
+                        d.send(b"hidden recency\r");
+                        d.wait("write> ");
+                        d.send(b"new local intent\r");
+                        d.wait("write> ");
+                        d.send(b".done\r");
+                        d.wait("Type queue to persist encrypted ciphertext: ");
+                        d.send(if queue { b"queue\r" } else { b"\r" });
+                        d.wait(if queue {
+                            "Queued durably; no delivery or read receipt."
+                        } else {
+                            "Writing cancelled; no ciphertext queued."
+                        });
+                        d.wait("[LOCAL CORRESPONDENTS]");
+                        d.wait(if queue {
+                            "Page 1/2; selection 1/7"
+                        } else {
+                            "Page 2/2; selection 7/7"
+                        });
+                        d.wait(if queue { "> 01 D202" } else { "> 07 D202" });
+                        d.wait("[B] Back");
+                    }
+                    d.send(b"b");
+                    d.wait("[LOCAL INBOX]");
+                    d.wait("[B] Back");
+                    d.send(b"b");
+                });
+            result.unwrap();
+            assert!(
+                text.contains("[W] Write fresh text"),
+                "missing page-two verified writer entry"
+            );
+            assert_eq!(list.mode(), inbox::Filter::Unread);
+            assert_eq!(list.selected().unwrap().index, 0);
+            assert_eq!(list.eligible().len(), 2);
+            assert_eq!(f.vault.read_summary().unwrap().unread, Some(8));
+            assert_eq!(f.vault.inspect_outbox().unwrap().len(), usize::from(queue));
+            if !queue {
+                assert_eq!(
+                    std::fs::read(f.root.join("vault/mail.fkv")).unwrap(),
+                    before
+                );
+            }
+        }
+    }
+}
