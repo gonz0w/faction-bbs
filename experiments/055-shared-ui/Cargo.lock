@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "faction-access"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-unix",
  "rustix",
@@ -137,14 +137,14 @@ dependencies = [
 
 [[package]]
 name = "faction-articles"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64",
 ]
 
 [[package]]
 name = "faction-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "argon2",
  "base64",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "faction-terminal"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-unix",
  "rustix",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "faction-unix"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "cc",
 ]

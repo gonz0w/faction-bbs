@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "faction-access"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-unix",
  "rustix",
@@ -322,14 +322,14 @@ dependencies = [
 
 [[package]]
 name = "faction-articles"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
 ]
 
 [[package]]
 name = "faction-catchup"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "faction-cli"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-catchup",
  "faction-core",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "faction-client"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -379,14 +379,14 @@ dependencies = [
 
 [[package]]
 name = "faction-client-pty"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "faction-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "faction-files"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "faction-unix",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "faction-find"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "faction-gallery"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "faction-gatherings"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "faction-library"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "faction-omemo"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "faction-pages"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "faction-polls"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "faction-service"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
  "faction-access",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "faction-terminal"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-unix",
  "rustix",
@@ -530,14 +530,14 @@ dependencies = [
 
 [[package]]
 name = "faction-unix"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "faction-wall"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "faction-core",
  "faction-terminal",
