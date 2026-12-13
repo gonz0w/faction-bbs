@@ -942,6 +942,7 @@ impl Screen<'_> {
             self.print(match list.mode() {
                 inbox::Filter::All => "All retained; newest first\r\n",
                 inbox::Filter::Unread => "Unread received; newest first\r\n",
+                inbox::Filter::Sent => "Sent retained; newest first\r\n",
             })?;
             if search.active() {
                 self.print("Local search active.\r\n")?;
@@ -966,6 +967,8 @@ impl Screen<'_> {
                     "No matching retained records.\r\n"
                 } else if list.mode() == inbox::Filter::Unread {
                     "No unread received records.\r\n"
+                } else if list.mode() == inbox::Filter::Sent {
+                    "No sent retained records.\r\n"
                 } else {
                     "No retained records.\r\n"
                 })?;
@@ -992,7 +995,7 @@ impl Screen<'_> {
                 self.print("\r\n")?;
             }
             self.print(
-                "[Up/Down J/K] [N/P] [F/Z] [D/H] Unread\r\n[Enter/O] Open  [U] Unread  [A] All\r\n",
+                "[Up/Down J/K] [N/P] [F/Z] [D/H] Unread\r\n[Enter/O] Open [U/A/Y] Unread/All/Sent\r\n",
             )?;
             if group.is_none() {
                 self.print("[C] Correspondents\r\n")?;
@@ -1047,6 +1050,10 @@ impl Screen<'_> {
                     Key::Hotkey(b'A') => {
                         unknown = false;
                         list.filter(inbox::Filter::All);
+                    }
+                    Key::Hotkey(b'Y') => {
+                        unknown = false;
+                        list.filter(inbox::Filter::Sent);
                     }
                     Key::Hotkey(b'S') => {
                         self.update_inbox_search(v, list, search, false)?;
@@ -1132,10 +1139,10 @@ impl Screen<'_> {
             self.print(&format!(
                 "\r\nD{} / {}{}\r\n",
                 peer.device,
-                if list.mode() == inbox::Filter::Unread {
-                    "Unread"
-                } else {
-                    "All"
+                match list.mode() {
+                    inbox::Filter::All => "All",
+                    inbox::Filter::Unread => "Unread",
+                    inbox::Filter::Sent => "Sent",
                 },
                 if search.active() { " / Search" } else { "" }
             ))?;
@@ -1155,7 +1162,7 @@ impl Screen<'_> {
             } else {
                 "unknown".into()
             };
-            self.print(&format!("[U/A] Unread/All  Unread: {unread}\r\n"))?;
+            self.print(&format!("[U/A/Y] Unread/All/Sent Unread: {unread}\r\n"))?;
             if model.visible().is_empty() {
                 self.print("No eligible retained records.\r\n")?;
             }
@@ -1223,13 +1230,13 @@ impl Screen<'_> {
                         }
                         decoder = Decoder::new();
                     }
-                    Key::Hotkey(action @ (b'U' | b'A')) => {
-                        let filter = if action == b'U' {
-                            inbox::Filter::Unread
-                        } else {
-                            inbox::Filter::All
+                    Key::Hotkey(action @ (b'U' | b'A' | b'Y')) => {
+                        let filter = match action {
+                            b'U' => inbox::Filter::Unread,
+                            b'Y' => inbox::Filter::Sent,
+                            _ => inbox::Filter::All,
                         };
-                        if filter == inbox::Filter::All || v.read_summary()?.unread.is_some() {
+                        if filter != inbox::Filter::Unread || v.read_summary()?.unread.is_some() {
                             let selected = model.selected();
                             if list.filter(filter) {
                                 // Preserve the conversation's current canonical record;

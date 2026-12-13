@@ -33,7 +33,7 @@ retained-device records, not a complete or current home-server inbox.
   inbox, D moves toward older mail and H toward newer mail. Each jump starts
   strictly beyond the selection, skips read, sent and unknown records, and never
   wraps. If no unread result exists in that direction, or the list is empty or
-  tracking is unknown, the selection stays put. Search, All/Unread, account and
+  tracking is unknown, the selection stays put. Search, All/Unread/Sent, account and
   device stay active. A jump does not open or acknowledge mail or contact home.
 - **G** selects an eligible record across pages by its existing displayed record
   number. Enter one or two ASCII digits, including a leading zero such as `01`.
@@ -41,8 +41,13 @@ retained-device records, not a complete or current home-server inbox.
   the same unavailable message and keep the page and selection. The search, filter
   and correspondent stay active. The prompt discards queued input. Press Enter or O
   again to open the record.
+- **Y: Sent** lists retained sent records, both pending and retired, in the same
+  newest-first order. It keeps the literal search and exact account/device scope
+  and works with read tracking disabled. An empty Sent view has nothing to open.
+  Sent shows what this device retained. Use the existing Pending or Retired label
+  to see its local queue state.
 - **U** lists unread received messages; **A** returns to all retained records.
-  If tracking is disabled, U reports unknown and keeps the all-records view.
+  If tracking is disabled, U reports unknown and keeps the current view.
 - **S** searches the current inbox. See [Search retained mail](#search-retained-mail).
 - **Enter/O** opens only the selected record, with peer, device, UTC time,
   subject and body. An empty list has nothing to open.
@@ -98,14 +103,14 @@ current correspondent. The client shows a cancellation status and discards
 already queued prompt input, so a queued Enter does not open a record.
 Ctrl-C/D still locks the console.
 
-Search works with the current All or Unread filter and, inside a correspondent
+Search works with the current All, Unread or Sent filter and, inside a correspondent
 inbox, only that account and device. Results remain newest first, with the
 original record numbers and six entries per page. A new or cleared search
 selects the newest eligible record. The list shows a generic search indicator,
 not the query. If no records match, the list is empty.
 
 Inside a conversation, results stay in local append order, oldest first. Search
-and clear keep the same correspondent and All/Unread filter. The conversation
+and clear keep the same correspondent and All/Unread/Sent filter. The conversation
 shares its query with its parent correspondent inbox; **B** returns with that
 query and the eligible selected record. L in either view clears their shared
 query and selects the newest eligible record.
@@ -139,7 +144,7 @@ existing peer details.
 Each row shows **U:** for retained received mail that you have not acknowledged
 on this device. **U:0** is a known zero. **U:?** means local read tracking is
 disabled. Counts cover the whole exact account/device group, including records
-hidden by the parent inbox search or All/Unread filter.
+hidden by the parent inbox search or All/Unread/Sent filter.
 Returning after an explicit acknowledgement updates the count and keeps that
 exact group selected. U with a known zero opens the normal empty unread view.
 With tracking disabled, U shows unknown and keeps the picker selection and page.
@@ -152,8 +157,9 @@ disabled tracking, an empty picker or no candidate, the selection and page stay
 put. Press Enter or O to open the selected group. The original inbox search and
 filter stay active on return.
 
-Inside a correspondent inbox, **U** shows that group's unread received messages;
-**A** shows all its retained records. Neither key switches to another correspondent.
+Inside a correspondent inbox, **Y** shows that group's pending and retired sent
+records. **U** shows its unread received messages, and **A** shows all its retained
+records. These keys keep the literal search and never switch correspondent.
 Disabled read tracking still shows unknown. Acknowledging the last unread record
 leaves an empty unread view for that group. Browsing and filtering acknowledge
 nothing and do not connect to your home.
@@ -175,7 +181,7 @@ peer checks. Grouping never enrolls or retargets a recipient.
 ## Preview a conversation
 
 Inside a correspondent inbox, press **T: Conversation** to preview the current
-account and device. The preview uses the current All/Unread filter and search;
+account and device. The preview uses the current All/Unread/Sent filter and search;
 it shows only matching retained records, in local append order, oldest first.
 Sender timestamps do not determine this order. Each page shows up to two messages,
 with direction, local status, UTC time, subject and up to three body rows. A
@@ -194,17 +200,19 @@ oldest or newest in this view. It keeps the current search, filter, account and
 device. **D/H** selects the next or previous unread result in this displayed
 order: D moves toward newer appended mail and H toward older mail. Jumps start
 strictly beyond the selection, skip read, sent and unknown records, and never
-wrap. No candidate or an empty result keeps the selection. Search, All/Unread,
+wrap. No candidate or an empty result keeps the selection. Search, All/Unread/Sent,
 account and device stay active. A jump only moves the selection. **G** selects
 an eligible displayed record number across conversation pages, with the same
 hidden input, cancellation and unavailable rules as the inbox.
 
-**U** shows only unread received results. **A** shows all results. Both keep the
-literal search and exact account/device scope. They also apply the same filter to
+**Y: Sent** shows only pending and retired sent results, even when read tracking
+is disabled. **U** shows only unread received results. **A** shows all results.
+All three keep the literal search and exact account/device scope and preserve
+local append order. They also apply the same filter to
 the parent correspondent inbox. The current selection stays if eligible.
 Otherwise, the newest eligible record is selected. An empty result has no
-selection. With read tracking disabled, U keeps All and the current selection.
-A remains available.
+selection. With read tracking disabled, U keeps the current filter and selection.
+A and Y remain available.
 
 The compact status row shows the unread count across all eligible results,
 including other pages. Search, filter and retained-state changes update the count.
@@ -310,7 +318,7 @@ your view.
 Each connection asks for a fresh hidden home account password. Press Enter with
 the password empty to cancel and return without connecting. On completion or a
 recoverable failure, the same local view returns with its correspondent,
-All/Unread filter, search and eligible selected record kept. Records are rebuilt
+All/Unread/Sent filter, search and eligible selected record kept. Records are rebuilt
 from the actual vault, so newly saved messages appear where they match. A failed
 archive cycle may have saved earlier entries; it does not imply an unchanged vault.
 An unavailable selected record clamps within the same view.

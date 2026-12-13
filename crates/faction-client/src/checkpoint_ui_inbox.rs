@@ -72,6 +72,7 @@ pub(super) fn unread_position(entries: &[Entry], position: usize, forward: bool)
 pub enum Filter {
     All,
     Unread,
+    Sent,
 }
 pub struct Inbox {
     all: Vec<Entry>,
@@ -128,11 +129,14 @@ impl Inbox {
             .rev()
             .copied()
             .filter(|e| {
-                (self.filter == Filter::All || e.status == Status::Unread)
-                    && self
-                        .matching
-                        .as_ref()
-                        .is_none_or(|indices| indices.contains(&e.index))
+                (match self.filter {
+                    Filter::All => true,
+                    Filter::Unread => e.status == Status::Unread,
+                    Filter::Sent => matches!(e.status, Status::Pending | Status::Retired),
+                }) && self
+                    .matching
+                    .as_ref()
+                    .is_none_or(|indices| indices.contains(&e.index))
             })
             .collect();
     }

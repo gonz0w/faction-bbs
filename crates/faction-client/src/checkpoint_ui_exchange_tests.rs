@@ -273,6 +273,9 @@ fn home_exchange_actual_consumer_helper() {
                         (b'A', inbox::Filter::Unread) => vec![4, 2, 1, 0],
                         (_, inbox::Filter::All) => vec![3, 2, 1, 0],
                         (_, inbox::Filter::Unread) => vec![2, 1, 0],
+                        (_, inbox::Filter::Sent) => {
+                            unreachable!("exchange control covers All and Unread")
+                        }
                     }
                 );
                 let text = std::fs::read_to_string(&output).unwrap();
