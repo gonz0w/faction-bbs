@@ -139,6 +139,30 @@ These features require separate setup and were outside the default install check
 The default setup does not provide a sandbox for arbitrary programs.
 Federated services, payments and a browser portal are outside this guide.
 
+## Check the installed layout (unreleased)
+
+This checker is available only in a development checkout and is absent from
+alpha.1. Native NetBSD validation is pending. From the source tree on NetBSD,
+run with Python 3.10 or newer.
+
+```sh
+python3 -B tools/check_netbsd_install.py
+```
+
+The checker compares fixed first-install account, group and durable file metadata
+with the installer contract. It covers managed directories, six binaries, service
+and dedicated SSH configuration, the invitation file, and rc.d and rc.conf.d
+files. It checks the private state directory itself without entering it. It does
+not inspect configuration contents, board data, running services, runtime sockets
+or optional extensions. Services may be stopped. It does not change the
+installation.
+
+Run as an account able to inspect the relevant metadata and look up the service
+identities. Insufficient access or failed lookups leave checks incomplete. The
+exit status is 0 for matches, 1 for drift or missing items, and 2 for incomplete
+observations or an unsupported platform. Status 2 takes precedence. This checks
+the layout only and does not establish service health or security.
+
 ## Keep it running and keep a backup
 
 After checking the board, opt into startup at boot:

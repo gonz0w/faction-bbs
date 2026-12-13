@@ -64,7 +64,7 @@ device and keeps decryption keys out of the SSH session.
 | Arcade | [Lua menus and two original games](docs/lua-doors.md), persistent high scores and an optional [classic server connector](docs/classic-game-doors.md). |
 | Creative scene | [ANSI/ASCII galleries](docs/scene-gallery.md), [local magazines](docs/board-magazine.md) and a [contributor approval workshop](docs/magazine-workshop.md). |
 | Native client | [Integrated transfers](docs/native-client.md), a [board picker](docs/board-launcher.md), [connection desk](docs/connection-desk.md), [local passport](docs/local-passport.md), an [offline encrypted vault](docs/local-mail-vault.md) and optional [manual encrypted home mail](docs/online-mail.md). |
-| Sysop operations | [Local stats console](docs/sysop-console.md), CPU/RAM/network graphs, service health, [backup checks](docs/backup-checks.md) and [export/restore](docs/export-restore.md). |
+| Sysop operations | [Local stats console](docs/sysop-console.md), CPU/RAM/network graphs, service health, [backup checks](docs/backup-checks.md), [export/restore](docs/export-restore.md) and the [installation layout check (unreleased)](docs/quickstart-netbsd.md#check-the-installed-layout-unreleased). |
 
 The main-menu [board guide](docs/board-guide.md) provides ANSI **F1** and plain
 `help`. Classic ANSI remains the default. Optional [Unicode text and terminal

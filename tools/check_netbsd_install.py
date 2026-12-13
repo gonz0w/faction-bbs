@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
-import grp
 import os
-import pwd
 import stat
 import sys
 
@@ -123,8 +121,12 @@ def inspect_install(*, platform=None, user_lookup=None, group_lookup=None,
     if not platform.startswith('netbsd'):
         return Report((Finding('platform', 'incomplete', 'NetBSD', 'unsupported',
                                'unsupported-platform'),))
-    user_lookup = pwd.getpwnam if user_lookup is None else user_lookup
-    group_lookup = grp.getgrnam if group_lookup is None else group_lookup
+    if user_lookup is None:
+        import pwd
+        user_lookup = pwd.getpwnam
+    if group_lookup is None:
+        import grp
+        group_lookup = grp.getgrnam
     metadata_lookup = safe_metadata if metadata_lookup is None else metadata_lookup
     findings = []
     groups = {}
@@ -139,8 +141,14 @@ def inspect_install(*, platform=None, user_lookup=None, group_lookup=None,
         except OSError:
             groups[name], group_errors[name] = None, 'lookup-unavailable'
     group = groups['factionipc']
-    findings.append(Finding('factionipc', 'match' if group is not None else 'incomplete',
-                            'group=present', f'gid={_number(group)}', group_errors['factionipc']))
+    group_unresolved = group is None or groups['wheel'] is None
+    group_safe = group != 0 and group != groups['wheel']
+    group_status = 'incomplete' if group_unresolved else ('match' if group_safe else 'drift')
+    group_reason = (group_errors['factionipc'] if group is None else
+                    ('lookup-unavailable' if group_unresolved else
+                     ('matches' if group_safe else 'identity-drift')))
+    findings.append(Finding('factionipc', group_status,
+                            'group=distinct-from-root-and-wheel', f'gid={_number(group)}', group_reason))
     users = {}
     for name in ('factiond', 'factionterm'):
         expected = f'uid=non-root gid={_number(group)} home=/home/{name} shell=/bin/sh'
@@ -208,7 +216,8 @@ def render_report(report: Report) -> str:
     for finding in report.findings:
         if finding.status != 'match':
             lines.append(f'{finding.status.upper()} {finding.resource}: {finding.reason}')
-            lines.append(f'  expected {finding.expected}; observed {finding.observed}')
+            lines.append(f'  expected {finding.expected}')
+            lines.append(f'  observed {finding.observed}')
     counts = {status: sum(f.status == status for f in report.findings)
               for status in ('match', 'drift', 'incomplete')}
     lines.append(f'Summary: match={counts["match"]} drift={counts["drift"]} '
@@ -216,9 +225,19 @@ def render_report(report: Report) -> str:
     return '\n'.join(lines) + '\n'
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse's normal error includes arbitrary caller-controlled tokens.
+        raise ValueError
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args(argv)
+    parser = _Parser(prog='check_netbsd_install.py', description=__doc__)
+    try:
+        parser.parse_args(argv)
+    except ValueError:
+        print('Unsupported arguments; use --help. No inspection performed. exit=2', file=sys.stderr)
+        return 2
     report = inspect_install()
     print(render_report(report), end='')
     return report.exit_code
