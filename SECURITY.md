@@ -1,6 +1,6 @@
 # Security policy
 
-Faction BBS is in architecture research. There are no releases, supported product versions, or production deployment instructions. No security assurance is claimed for future implementations or experiments.
+Faction BBS has published a local-board source alpha. There are no supported product versions or production deployment instructions. No security assurance is claimed for future implementations or experiments.
 
 ## Report privately
 

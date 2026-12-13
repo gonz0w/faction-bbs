@@ -1,8 +1,8 @@
 # Run your first Faction board on NetBSD
 
-The unreleased `0.1.0-alpha.1` local-board candidate uses the shared Rust
-backend, SQLite and base OpenSSH. You get locally approved accounts, ANSI
-and plain menus, message rooms and local chat.
+The [`v0.1.0-alpha.1` source prerelease](https://github.com/gonz0w/faction-bbs/releases/tag/v0.1.0-alpha.1)
+uses the shared Rust backend, SQLite and base OpenSSH. You get locally approved
+accounts, ANSI and plain menus, message rooms and local chat.
 
 The [NetBSD 11 ARM64 installation](../dev-docs/evidence/alpha-netbsd-install.md)
 used a VM with two virtual CPUs, 2 GiB for compilation and 1 GiB for runtime.
@@ -16,6 +16,8 @@ frontend, NPF profile or host tuning is needed. The two password-work slots and
 current Argon2 parameters stay unchanged.
 
 ## Build on the target
+
+If you downloaded the release, [verify the source archive](../dev-docs/alpha-source-package.md#verify-the-download) before extraction.
 
 Use a dedicated NetBSD host/VM, Rust 1.96+, Python 3.10+, Git and the native C
 compiler. Build as a regular user from the checkout or extracted source root.
