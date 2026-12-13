@@ -22,6 +22,7 @@ roadmap, local TODO journal or agent status log replaces GitHub.
 | [Alpha source package](alpha-source-package.md) | Rehearse a clean source export and verify its checksum before release review. |
 | [Alpha source build](evidence/alpha-source-build.md) | Clean export, package inventory and locked host build. |
 | [Alpha.2 source build](evidence/alpha2-source-build.md) | Development archive, dependency review and local console and chat checks with networking denied. |
+| [Alpha.2 NetBSD rehearsal](evidence/alpha2-netbsd-rehearsal.md) | Native build, layout inspection, stopped replacement and recovery from alpha.1. |
 | [Alpha NetBSD install](evidence/alpha-netbsd-install.md) | First install, approval, ANSI and plain SSH visits, room posts, chat and teardown. |
 | [Alpha NetBSD recovery](evidence/alpha-netbsd-recovery.md) | Stopped backup, fresh restore, approval and overwrite refusal. |
 | [Migration](migration.md) | Why local task tracking was retired. |

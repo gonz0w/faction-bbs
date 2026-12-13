@@ -142,8 +142,8 @@ Federated services, payments and a browser portal are outside this guide.
 ## Check the installed layout (unreleased)
 
 This checker is available only in a development checkout and is absent from
-alpha.1. Native NetBSD validation is pending. From the source tree on NetBSD,
-run with Python 3.10 or newer.
+alpha.1. See the [NetBSD 11 ARM64 results](../dev-docs/evidence/alpha2-netbsd-rehearsal.md).
+From the source tree on NetBSD, run with Python 3.10 or newer.
 
 ```sh
 python3 -B tools/check_netbsd_install.py
@@ -187,6 +187,42 @@ configuration and service health before reopening admission. The preview does
 not authorize repairs or establish that an upgrade or revert has been tested.
 Optional integrations, configuration contents, runtime health, board content,
 backup completeness and restore validity are outside its inspection.
+
+## Move an alpha.1 board while stopped (unreleased)
+
+The [NetBSD rehearsal](../dev-docs/evidence/alpha2-netbsd-rehearsal.md)
+covers the default core board with schema 20 on both sides. Keep separate
+administrative access throughout. Do not run the first-install helper over
+an existing board.
+
+1. Identify both source revisions and verify the corresponding binaries,
+   database schema and configuration. Build both native helpers on the
+   target. Review the candidate's layout report and preview. Resolve drift
+   and incomplete observations before proceeding.
+2. Notify members, close dedicated SSH admission, let sessions and local
+   consoles exit and stop the backend. Confirm the board is idle. Follow
+   the [backup instructions](#keep-it-running-and-keep-a-backup) below.
+   Verify counts and rehearse a fresh restore. Protect the original private
+   state, old executables, theme, rc files, service settings, SSH configuration
+   and invitation keys separately.
+3. With services stopped, replace all six programs in `/usr/local/libexec`
+   with the verified candidate set. These are `faction`, `faction-member`,
+   `faction-broker`, `faction-service`, `faction-tty` and `faction-daemon`.
+   Check each file against its build and retain root ownership, group
+   `wheel` and mode `0755`. Keep local settings intact.
+4. Recheck the layout, dedicated SSH configuration and
+   [service configuration](service-lifecycle.md). Before admitting members,
+   use the local console to verify an approved login, pending denial and a
+   known post. Check the custom theme, start the backend and verify its
+   status and socket. Only then start member SSH and confirm the welcome.
+
+**If any check fails, keep admission closed.** Stop the backend and set the
+candidate state aside. Use the matching older binaries and verified pre-change
+backup to [restore into a fresh path](export-restore.md#restore-and-cutover).
+Restore the matching settings and theme. Recheck access and content and
+reconcile later revocations and password changes before reopening. Changes
+since the backup may be lost. Never downgrade the live database in place.
+Switching to the worker backend cannot restore an earlier board version.
 
 ## Keep it running and keep a backup
 
