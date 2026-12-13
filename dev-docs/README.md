@@ -20,6 +20,7 @@ roadmap, local TODO journal or agent status log replaces GitHub.
 | [Validation](validation/README.md) | Named software product observations. |
 | [Executed evidence](evidence/README.md) | Immutable measured bytes/results and their verification. |
 | [Alpha source build](evidence/alpha-source-build.md) | Clean export, package inventory and locked host build. |
+| [Alpha NetBSD install](evidence/alpha-netbsd-install.md) | First install, approval, ANSI and plain SSH visits, room posts, chat and teardown. |
 | [Migration](migration.md) | Why local task tracking was retired. |
 | [Historical archive](archive/README.md) | Non-authoritative provenance, never agent work instructions. |
 
