@@ -20,9 +20,14 @@ and fonts vary. Explore the [artwork](docs/artwork-nightwire.md) and
 
 ## Status
 
-**Unreleased local-board alpha candidate · `0.1.0-alpha.1` · updated 2026-12-13**
+**[Faction BBS v0.1.0-alpha.1](https://github.com/gonz0w/faction-bbs/releases/tag/v0.1.0-alpha.1) · source prerelease · updated 2026-12-13**
 
-This candidate is a source build for a small, independently operated board.
+[Download the source](https://github.com/gonz0w/faction-bbs/releases/download/v0.1.0-alpha.1/faction-bbs-0.1.0-alpha.1-src.tar.gz) and
+[SHA-256 file](https://github.com/gonz0w/faction-bbs/releases/download/v0.1.0-alpha.1/faction-bbs-0.1.0-alpha.1-src.tar.gz.sha256).
+[Verify the download](dev-docs/alpha-source-package.md#verify-the-download)
+before extracting it into an empty directory.
+
+This alpha is for a small, independently operated board.
 Start with the [NetBSD quickstart](docs/quickstart-netbsd.md). The shared Rust
 service uses SQLite and base OpenSSH. The installer leaves both services
 disabled. Member SSH defaults to loopback. An invitation key gets you to
@@ -39,9 +44,7 @@ the login prompt. A local sysop approves access to the community.
 
 Physical SBCs, other NetBSD ports and production capacity remain unverified.
 The [250-member experiments](dev-docs/research/README.md) are historical research.
-See the [unreleased notes](CHANGELOG.md#unreleased) and
-[source-package rehearsal](dev-docs/alpha-source-package.md). Publication
-requires a separate owner decision.
+See the [release notes](CHANGELOG.md#local-board-alpha) for the scope of this alpha.
 
 ## What you can do
 

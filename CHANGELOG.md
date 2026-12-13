@@ -1,12 +1,14 @@
 # Changelog
 
-This file records meaningful project changes. Product releases will use versioned entries after a release process exists.
-
 ## Unreleased
 
-### Local-board alpha candidate
+[Compare main with the source alpha](https://github.com/gonz0w/faction-bbs/compare/v0.1.0-alpha.1...main).
 
-The [workspace](Cargo.toml) declares `0.1.0-alpha.1`. This candidate is for
+## [0.1.0-alpha.1](https://github.com/gonz0w/faction-bbs/releases/tag/v0.1.0-alpha.1) — 2026-12-13
+
+### Local-board alpha
+
+The [workspace](Cargo.toml) declares `0.1.0-alpha.1`. This source prerelease is for
 sysops who want to build a small, invite-only board from source. It runs the
 shared Rust backend with SQLite and base OpenSSH. Follow the
 [NetBSD quickstart](docs/quickstart-netbsd.md) to install, initialize the
@@ -28,11 +30,11 @@ sysop and start the two services. The default SSH listener uses loopback.
   [local directory](docs/other-boards.md) and [native encrypted mail](docs/online-mail.md)
   have separate setup and validation. The default install leaves them off.
 
-The [source-package rehearsal](dev-docs/alpha-source-package.md) is local.
-Publication awaits owner approval. Physical SBCs, other NetBSD ports and
-production deployments remain outside the verified profile.
+[Source package and SHA-256 verification](dev-docs/alpha-source-package.md#verify-the-download)
+cover the published archive. Physical SBCs, other NetBSD ports and production
+deployments remain outside the verified profile.
 
-### Other changes in development
+## Earlier development history
 
 - Strengthen the concurrent schema-one migration test with bounded Busy-only
   retries and held-writer, exhaustion and non-Busy rollback controls; production

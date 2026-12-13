@@ -1,12 +1,37 @@
-# Rehearse the local-board alpha source package
+# Local-board alpha source package
 
-Use a clean Git checkout to prepare the **unreleased** `0.1.0-alpha.1` source
-candidate. This procedure produces a local archive and a SHA-256 sidecar.
-It does not create a tag or publish a package.
+## Verify the download
 
-## Check the candidate
+The [source prerelease](https://github.com/gonz0w/faction-bbs/releases/tag/v0.1.0-alpha.1)
+was published on December 13, 2026 from
+[`e14e511b71d6a5fe5680e3ec8f2bbb628dc78078`](https://github.com/gonz0w/faction-bbs/commit/e14e511b71d6a5fe5680e3ec8f2bbb628dc78078).
+Download [faction-bbs-0.1.0-alpha.1-src.tar.gz](https://github.com/gonz0w/faction-bbs/releases/download/v0.1.0-alpha.1/faction-bbs-0.1.0-alpha.1-src.tar.gz)
+and its [checksum](https://github.com/gonz0w/faction-bbs/releases/download/v0.1.0-alpha.1/faction-bbs-0.1.0-alpha.1-src.tar.gz.sha256)
+into the same directory. The archive is 66,036,936 bytes. Its SHA-256 is
 
-Read [the release notes](../CHANGELOG.md#unreleased) and the
+```text
+d6884572c1aa5c7a04c1a5d8c3ef63e7daf9984ded1ff44ba45aa925ccb10166
+```
+
+```sh
+shasum -a 256 -c faction-bbs-0.1.0-alpha.1-src.tar.gz.sha256
+```
+
+Expect `OK` before extracting into an empty directory. The digest applies
+only to the named release asset. GitHub's automatic archives and the earlier
+[PR dry run](https://github.com/gonz0w/faction-bbs/issues/442) have different
+packaging or commit metadata. The tagged documentation reflects the review
+before publication. See the [release record](https://github.com/gonz0w/faction-bbs/issues/452)
+for the final verification.
+
+## Rehearse from the tag
+
+The remaining commands create a local archive from a clean checkout with
+the published tag available. They do not create a tag or publish a package.
+Git and gzip versions can affect archive bytes. The published package used
+Git 2.54.0 and Apple gzip 487.60.2.
+
+Read [the release notes](../CHANGELOG.md#local-board-alpha) and the
 [verification matrix](../README.md#what-we-verified). Confirm the workspace
 version and license in [Cargo.toml](../Cargo.toml). The [source build](evidence/alpha-source-build.md),
 [NetBSD installation](evidence/alpha-netbsd-install.md) and
@@ -21,7 +46,7 @@ claims before using the earlier evidence.
 
 ```sh
 git status --porcelain
-revision=$(git rev-parse --verify HEAD)
+revision=$(git rev-parse --verify 'v0.1.0-alpha.1^{commit}')
 git diff --name-status bb42c3f1dbbd85b1da2cd76b07e73872de88f165 "$revision"
 ```
 
@@ -60,7 +85,7 @@ original themes, native helpers, installer and NetBSD templates. The two
 tracked test CA certificates are public fixtures.
 
 Record the full commit, filename, byte count, checksum and inventory results
-in the [candidate review](https://github.com/gonz0w/faction-bbs/issues/442).
+for each rehearsal.
 Keep the archive and sidecar together. Git records the commit in the tar
 header. A merge commit can change the checksum even when the tree is identical.
 Recreate and verify the archive for the exact revision selected for release.
