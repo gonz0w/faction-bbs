@@ -141,8 +141,8 @@ Federated services, payments and a browser portal are outside this guide.
 
 ## Check the installed layout (unreleased)
 
-This checker is available only in a development checkout and is absent from
-alpha.1. See the [NetBSD 11 ARM64 results](../dev-docs/evidence/alpha2-netbsd-rehearsal.md).
+The alpha.2 development source includes the checker. The published alpha.1
+archive does not. See the [NetBSD 11 ARM64 results](../dev-docs/evidence/alpha2-netbsd-rehearsal.md).
 From the source tree on NetBSD, run with Python 3.10 or newer.
 
 ```sh

@@ -24,6 +24,33 @@ packaging or commit metadata. The tagged documentation reflects the review
 before publication. See the [release record](https://github.com/gonz0w/faction-bbs/issues/452)
 for the final verification.
 
+## Rehearse the alpha.2 candidate
+
+The development checkout adds a read-only layout report and maintenance
+preview for the default NetBSD board. See the [source build](evidence/alpha2-source-build.md),
+[NetBSD rehearsal](evidence/alpha2-netbsd-rehearsal.md) and
+[manual stopped procedure](../docs/quickstart-netbsd.md#move-an-alpha1-board-while-stopped-unreleased).
+The checker does not authorize repairs or evaluate service health.
+
+For a local dry run, use the following selection in a clean checkout of the
+reviewed candidate. Stop if the version differs from `0.1.0-alpha.2` or any
+build, deployment or validation input has changed without matching evidence.
+Review the full diff from the source used for both host and NetBSD builds.
+
+```sh
+set -eu
+umask 077
+test -z "$(git status --porcelain)"
+revision=$(git rev-parse --verify 'HEAD^{commit}')
+git show "$revision:Cargo.toml"
+git diff --name-status 51def7ddfd0eac81eb847eba59601d6b3d49fc3f "$revision"
+name=faction-bbs-0.1.0-alpha.2-src.tar.gz
+```
+
+Continue directly to [archive creation](#make-and-verify-the-archive) in
+the same shell. Use only a private scratch directory. The dry-run checksum
+belongs to the exact commit tested. It cannot verify a later release.
+
 ## Rehearse from the tag
 
 The remaining commands create a local archive from a clean checkout with
@@ -50,6 +77,7 @@ claims before using the earlier evidence.
 ```sh
 git status --porcelain
 revision=$(git rev-parse --verify 'v0.1.0-alpha.1^{commit}')
+name=faction-bbs-0.1.0-alpha.1-src.tar.gz
 git diff --name-status bb42c3f1dbbd85b1da2cd76b07e73872de88f165 "$revision"
 ```
 
@@ -62,7 +90,6 @@ Cargo still needs the locked dependencies in its cache or access to fetch them.
 
 ```sh
 out=$(mktemp -d)
-name=faction-bbs-0.1.0-alpha.1-src.tar.gz
 git archive --format=tar --output="$out/source.tar" "$revision"
 gzip -n -c "$out/source.tar" > "$out/$name"
 (
@@ -78,7 +105,13 @@ gzip -n -c "$out/source.tar" > "$out/$name"
 )
 ```
 
-Expect an `OK` checksum and both checks to pass. A digest checks bytes.
+Check rejection separately. In a new private directory, append one byte to a
+disposable copy with the same filename. Run `shasum -a 256 -c` there with the
+original sidecar's absolute path. Require exit 1 and an explicit checksum
+mismatch for that file. A missing file or unreadable sidecar is a test failure.
+Never extract the damaged copy.
+
+For the original, expect an `OK` checksum and both checks to pass. A digest checks bytes.
 It does not authenticate a publisher. Before accepting the package, compare
 the archive entries and extracted files with `git ls-tree -r "$revision"`.
 Check every tracked blob and executable bit. Reject extra or missing files,
