@@ -58,6 +58,8 @@ class Layout:
 
     def read_metadata(self, path):
         self.requests.append(path)
+        if path not in self.paths:
+            raise FileNotFoundError('SECRET')
         return self.lookup(self.paths, path)
 
     def inspect(self, platform='netbsd10'):
@@ -157,10 +159,42 @@ class InspectionTests(unittest.TestCase):
     def test_unsupported_platform_refuses_before_all_probes(self):
         def forbidden(*args):
             self.fail('unsupported host was probed')
-        report = check.inspect_install(platform='linux', user_lookup=forbidden,
-                                       group_lookup=forbidden, metadata_lookup=forbidden)
-        self.assertEqual(report.exit_code, 2)
-        self.assertEqual(report.findings[0].reason, 'unsupported-platform')
+        for platform in ('linux', 'darwin', 'freebsd14', 'openbsd7', 'sunos5', 'win32'):
+            with self.subTest(platform=platform):
+                report = check.inspect_install(platform=platform, user_lookup=forbidden,
+                                               group_lookup=forbidden, metadata_lookup=forbidden)
+                self.assertEqual(report.exit_code, 2)
+                self.assertEqual(report.findings[0].reason, 'unsupported-platform')
+
+    def test_privileged_or_wheel_group_is_drift(self):
+        for group_id, wheel_id in [(0, 0), (1003, 1003)]:
+            with self.subTest(group_id=group_id):
+                layout = Layout()
+                layout.groups['factionipc'].gr_gid = group_id
+                layout.groups['wheel'].gr_gid = wheel_id
+                for account in layout.accounts.values():
+                    account.pw_gid = group_id
+                report = layout.inspect()
+                self.assertEqual(report.exit_code, 1)
+                self.assertEqual(by_resource(report)['factionipc'].status, 'drift')
+
+    def test_bad_arguments_do_not_echo_user_strings_or_probe(self):
+        output = io.StringIO()
+        with patch.object(check, 'inspect_install') as inspect, patch('sys.stderr', output):
+            self.assertEqual(check.main(['--SECRET\x1b[31m']), 2)
+        inspect.assert_not_called()
+        self.assertNotIn('SECRET', output.getvalue())
+        self.assertTrue(all(c == '\n' or ' ' <= c <= '~' for c in output.getvalue()))
+        self.assertLess(len(output.getvalue()), 500)
+
+    def test_no_payload_access_commands_or_mutation(self):
+        layout = Layout()
+        with patch('builtins.open', side_effect=AssertionError('payload access')), \
+                patch('subprocess.run', side_effect=AssertionError('command')), \
+                patch.object(check.os, 'chmod', side_effect=AssertionError('mutation')), \
+                patch.object(check.os, 'unlink', side_effect=AssertionError('mutation')), \
+                patch.object(check.os, 'mkdir', side_effect=AssertionError('mutation')):
+            self.assertEqual(layout.inspect().exit_code, 0)
 
     def test_output_is_fixed_ascii_redacted_and_bounded(self):
         layout = Layout()
