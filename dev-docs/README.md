@@ -19,6 +19,7 @@ roadmap, local TODO journal or agent status log replaces GitHub.
 | [Extension contracts](extension-contracts.md) | Current file/identity/mail/door boundaries. |
 | [Validation](validation/README.md) | Named software product observations. |
 | [Executed evidence](evidence/README.md) | Immutable measured bytes/results and their verification. |
+| [Alpha source build](evidence/alpha-source-build.md) | Clean export, package inventory and locked host build. |
 | [Migration](migration.md) | Why local task tracking was retired. |
 | [Historical archive](archive/README.md) | Non-authoritative provenance, never agent work instructions. |
 
