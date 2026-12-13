@@ -1,10 +1,15 @@
 # Run your first Faction board on NetBSD
 
-The small-board path runs the existing shared Rust backend, SQLite storage and
-base OpenSSH. It provides approved accounts, ANSI menus/themes, message rooms and
-local chat. Start with **eight connected terminals**. This is a hobby preview;
-there is no supported release or prebuilt appliance yet. Native setup is tested
-on NetBSD 11 ARM64 in a VM. Physical SBCs and other NetBSD ports remain untested.
+The unreleased `0.1.0-alpha.1` local-board candidate uses the shared Rust
+backend, SQLite and base OpenSSH. You get locally approved accounts, ANSI
+and plain menus, message rooms and local chat.
+
+The [NetBSD 11 ARM64 installation](../dev-docs/evidence/alpha-netbsd-install.md)
+used a VM with two virtual CPUs, 2 GiB for compilation and 1 GiB for runtime.
+The default is **eight sessions**. The check exercised two simultaneous
+chat users. Physical SBCs and other NetBSD ports remain untested. See the
+[source build](../dev-docs/evidence/alpha-source-build.md) and
+[stopped recovery](../dev-docs/evidence/alpha-netbsd-recovery.md) records.
 
 No HTTP, external database service, experimental admission library, setuid
 frontend, NPF profile or host tuning is needed. The two password-work slots and
@@ -13,7 +18,8 @@ current Argon2 parameters stay unchanged.
 ## Build on the target
 
 Use a dedicated NetBSD host/VM, Rust 1.96+, Python 3.10+, Git and the native C
-compiler. Build as a regular user from this repository:
+compiler. Build as a regular user from the checkout or extracted source root.
+If the interpreter is named `python3.13`, use that name in each Python command.
 
 ```sh
 cargo build --workspace --release --locked
@@ -112,12 +118,24 @@ sysop you initialized. You should see the board identity, welcome and menu.
    sysop's **S / C** creates another room. **C** enters local chat; type `/help`,
    talk in `#lobby`, and use `/quit` to return to the menu. **Q** logs out.
 
-Try two terminals so you can see a peer's chat arrive. Lobby chat and all room
-content stay on this BBS. Add the optional [Lua arcade](lua-doors.md) for a sysop-defined Doors menu,
-Signal Hunt and Neon Salvage. Files, private mail, directory listings, native
-legacy-game hosting, federation, payments and browser access remain backlog work.
-The ordinary path keeps base SSH abuse protection; rapid reconnects may need a
-pause. It has no blanket arbitrary-code sandbox or 250-member capacity promise.
+Try two terminals in `#lobby`. On a plain terminal, type `/poll` or press
+Enter on a blank line to read new chat. Room posts and chat stay on this
+board. Base OpenSSH abuse protection can delay rapid reconnects.
+
+### Optional previews
+
+These features require separate setup and were outside the default install check.
+
+- [Files](file-areas.md) uses a separate restricted SFTP listener for transfers.
+- [Other BBSes](other-boards.md) lists locally reviewed connection cards.
+  Each destination decides whom to admit.
+- [Encrypted home mail](online-mail.md) uses the native client and a compatible
+  home server. Keys and decryption stay on the member's device. Ordinary SSH
+  cannot open the private inbox.
+- The [Lua arcade](lua-doors.md) adds a Doors menu, Signal Hunt and Neon Salvage.
+
+The default setup does not provide a sandbox for arbitrary programs.
+Federated services, payments and a browser portal are outside this guide.
 
 ## Keep it running and keep a backup
 
