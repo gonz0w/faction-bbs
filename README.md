@@ -27,8 +27,10 @@ and fonts vary. Explore the [artwork](docs/artwork-nightwire.md) and
 [Verify the download](dev-docs/alpha-source-package.md#verify-the-download)
 before extracting it into an empty directory.
 
-The current checkout is [development source for `0.1.0-alpha.2`](dev-docs/evidence/alpha2-source-build.md). The published
-source prerelease and verification below describe alpha.1.
+The current checkout is [development source for `0.1.0-alpha.2`](dev-docs/evidence/alpha2-source-build.md). The
+[NetBSD rehearsal](dev-docs/evidence/alpha2-netbsd-rehearsal.md) covers layout
+inspection, stopped replacement and recovery. The published source prerelease
+and verification below describe alpha.1.
 
 This alpha is for a small, independently operated board.
 Start with the [NetBSD quickstart](docs/quickstart-netbsd.md). The shared Rust
