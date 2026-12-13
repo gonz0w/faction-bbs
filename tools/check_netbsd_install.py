@@ -250,7 +250,7 @@ def render_preview(report: Report) -> str:
     if not changed:
         lines.append('No layout changes indicated.')
     elif any(finding.resource == 'platform' for finding in changed):
-        lines.extend(('HOLD: unsupported inspection; no maintenance sequence available.',
+        lines.extend(('HOLD: unsupported inspection. No maintenance sequence available.',
                       'Investigate: run the checker on the intended NetBSD host.'))
     else:
         if any(not finding.mode_only for finding in changed):
@@ -269,7 +269,7 @@ def render_preview(report: Report) -> str:
                 lines.append(f'{impact} - OS administrator (root):')
                 lines.extend(f'  {resource}' for resource in sorted(resources))
         lines.extend((
-            'Before any separately approved maintenance:',
+            'Prerequisites for separately approved maintenance',
             '1. Preserve administrator settings and verify separate administrative SSH access.',
             '2. Notify members, close dedicated member SSH admission, drain sessions,',
             '   then verify the backend stopped. Never remove live locks.',
