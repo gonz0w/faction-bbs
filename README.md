@@ -20,48 +20,35 @@ and fonts vary. Explore the [artwork](docs/artwork-nightwire.md) and
 
 ## Status
 
-**Working hobby preview · updated 2026-11-07 · no supported release yet.**
+**Unreleased local-board alpha candidate · `0.1.0-alpha.1` · updated 2026-12-13**
 
-The local BBS core and restricted SSH service work. Optional features are enabled
-by the sysop; experiments and future protocols are separate from normal operation.
+This candidate is a source build for a small, independently operated board.
+Start with the [NetBSD quickstart](docs/quickstart-netbsd.md). The shared Rust
+service uses SQLite and base OpenSSH. The installer leaves both services
+disabled. Member SSH defaults to loopback. An invitation key gets you to
+the login prompt. A local sysop approves access to the community.
 
-- **Platform:** software validation on a NetBSD 11 ARM64 VM, with macOS development
-  and terminal checks. Physical SBCs and other NetBSD ports remain untested.
-- **Capacity:** the normal shared service admits **eight sessions**. Earlier
-  250-member experiments are [research evidence](dev-docs/research/README.md),
-  not supported capacity.
-- **Privacy:** the [offline vault](docs/local-mail-vault.md) and optional
-  [manual encrypted home mail](docs/online-mail.md) keep keys and decryption on
-  the member's device. The native client offers a local inbox, explicit replies,
-  multiline composing, paged bodies, deliberate [inbox home exchanges](docs/local-mail-inbox.md#exchange-home-mail-without-leaving-your-place),
-  bounded archive catch-up, a separate brief foreground exchange and a
-  [private attachment desk](docs/private-attachments.md).
-  Compatible home storage is required. Ordinary SSH access does not receive private
-  mail plaintext or keys. Classic and Unicode two-client host tests with synthetic
-  TLS homes exercised the new exchange and later archive recovery. Classic and
-  Unicode host and NetBSD 11 ARM64 software VM journeys also exercised fresh
-  conversation writing and selected queued-text exchange. NetBSD checks covered
-  same-SSH BBS/SFTP outage, privacy and return at 1 GiB runtime.
-- **Limits:** provider operation and cross-home attachment delivery are software
-  previews, not deployed services. An explicitly enabled own-home route completed
-  maximum-size classic and Unicode exercises on the host and a NetBSD software
-  VM, using two separately configured homes and one opaque test delivery/archive
-  queue. Deployed federation, independent client interoperability, physical
-  hardware and capacity remain unqualified. See the
-  [operator guide](docs/provider-operator.md) and
-  [carrier contract](dev-docs/delegation-verifier.md) and
-  [software evidence](dev-docs/evidence/own-home-attachments/README.md). The bounded
-  waiting-collection extension has separate
-  [host qualification](dev-docs/evidence/bounded-resource-collection/README.md),
-  including maximum-file console checks. Separate
-  [NetBSD 1 GiB software checks](https://github.com/gonz0w/faction-bbs/issues/326#issuecomment-6581115822)
-  at `5ca3e7b` passed both classic and Unicode maximum-file journeys. Historical
-  deadline failures and their unresolved cause remain tracked in
-  [#326](https://github.com/gonz0w/faction-bbs/issues/326); the later
-  [rebalance and diagnostics](https://github.com/gonz0w/faction-bbs/pull/353)
-  passed the required checks.
+### What we verified
+
+| Area | Evidence and limits |
+| --- | --- |
+| [Source build](dev-docs/evidence/alpha-source-build.md) | Clean tracked export and locked default workspace build on macOS (Apple Silicon) with Rust 1.96.0. |
+| [NetBSD installation](dev-docs/evidence/alpha-netbsd-install.md) | NetBSD 11.0 ARM64 VM, two virtual CPUs, 2 GiB for compilation and 1 GiB at runtime. The eight-session default was configured. Two users chatted concurrently. |
+| [Member access](dev-docs/evidence/alpha-netbsd-install.md#guide-checks) | The board denied a pending account and admitted it after sysop approval. Arrow keys and Enter at 80×24 in ANSI. Plain commands at 32×14 for room posts, reading and chat with `/poll`. |
+| [Recovery](dev-docs/evidence/alpha-netbsd-recovery.md) | Stopped core export, verification and restore to a new directory. An approved member read the original post, a pending member stayed blocked and an occupied destination was refused. |
+
+Physical SBCs, other NetBSD ports and production capacity remain unverified.
+The [250-member experiments](dev-docs/research/README.md) are historical research.
+See the [unreleased notes](CHANGELOG.md#unreleased) and
+[source-package rehearsal](dev-docs/alpha-source-package.md). Publication
+requires a separate owner decision.
 
 ## What you can do
+
+The table includes optional previews. The default installer leaves Files,
+Other BBSes and native private mail off. File transfers use a separate SFTP
+listener. The directory lists connection cards. Mail runs on the member’s
+device and keeps decryption keys out of the SSH session.
 
 | Area | Working preview |
 | --- | --- |
@@ -90,11 +77,16 @@ TWGS publisher activation remain deferred.
 ## Run a local board
 
 Use Rust **1.96+**, a native C compiler for bundled SQLite, and a real Unix
-terminal. Python 3.10+ and Git support repository checks.
+terminal. Python 3.10+ and Git support repository checks. To get a checkout, run
 
 ```sh
 git clone https://github.com/gonz0w/faction-bbs.git
 cd faction-bbs
+```
+
+From the checkout or a freshly extracted source archive, run
+
+```sh
 python3 tools/check_repository.py
 cargo build --workspace --locked --release
 ./target/release/faction --state-dir "$HOME/.faction-dev" init
@@ -148,6 +140,7 @@ receive lease during the same visit. Its worker can retain unlocked keys while
 the BBS remains usable; stopping is cooperative and does not confirm locking.
 Legacy notices show lock unconfirmed while that owner remains. This prototype
 does not inherit the manual features' earlier NetBSD qualification.
+
 The [local inbox](docs/local-mail-inbox.md) includes a device-local correspondent
 picker for browsing one retained account/device at a time, local search and a
 deliberately opened conversation preview of unlocked retained mail. The manual
@@ -186,6 +179,30 @@ HTTP and external providers. Mesh/private-network integrations and a browser por
 remain research. **No JavaScript or TypeScript**, including tooling, transitive
 and browser-terminal dependencies. Later [hardening](docs/later-phase-hardening.md)
 is separately scoped; existing safeguards remain required.
+
+<details>
+<summary>Earlier attachment provider experiments and limits</summary>
+
+The [private attachment desk](docs/private-attachments.md) and provider
+services are optional software previews. An explicitly enabled own-home route completed
+maximum-size classic and Unicode exercises on the host and a NetBSD software
+VM, using two separately configured homes and one opaque test delivery/archive
+queue. Deployed federation, independent client interoperability, physical
+hardware and capacity remain unqualified. See the
+[operator guide](docs/provider-operator.md) and
+[carrier contract](dev-docs/delegation-verifier.md) and
+[software evidence](dev-docs/evidence/own-home-attachments/README.md). The bounded
+waiting-collection extension has separate
+[host qualification](dev-docs/evidence/bounded-resource-collection/README.md),
+including maximum-file console checks. Separate
+[NetBSD 1 GiB software checks](https://github.com/gonz0w/faction-bbs/issues/326#issuecomment-6581115822)
+at `5ca3e7b` passed both classic and Unicode maximum-file journeys. Historical
+deadline failures and their unresolved cause remain tracked in
+[#326](https://github.com/gonz0w/faction-bbs/issues/326). The later
+[rebalance and diagnostics](https://github.com/gonz0w/faction-bbs/pull/353)
+passed the required checks.
+
+</details>
 
 ## Explore and contribute
 

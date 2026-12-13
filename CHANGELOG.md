@@ -4,6 +4,36 @@ This file records meaningful project changes. Product releases will use versione
 
 ## Unreleased
 
+### Local-board alpha candidate
+
+The [workspace](Cargo.toml) declares `0.1.0-alpha.1`. This candidate is for
+sysops who want to build a small, invite-only board from source. It runs the
+shared Rust backend with SQLite and base OpenSSH. Follow the
+[NetBSD quickstart](docs/quickstart-netbsd.md) to install, initialize the
+sysop and start the two services. The default SSH listener uses loopback.
+
+- **Build and install.** The [locked source build](dev-docs/evidence/alpha-source-build.md)
+  passed on macOS (Apple Silicon). The [NetBSD 11 ARM64 VM](dev-docs/evidence/alpha-netbsd-install.md)
+  used two virtual CPUs, 2 GiB for compilation and 1 GiB at runtime.
+- **Member experience.** The sysop approved a pending caller. Two SSH users
+  exchanged local chat messages. The [terminal checks](dev-docs/evidence/alpha-netbsd-install.md#guide-checks)
+  covered ANSI navigation, plain room posting and reading, and plain chat
+  polling. The configuration allows eight sessions.
+  Capacity testing was outside this rehearsal.
+- **Recovery.** [Stopped core recovery](dev-docs/evidence/alpha-netbsd-recovery.md)
+  preserved room history. Approved users could sign in and pending accounts
+  stayed blocked. Restore refused an occupied destination. Keep operator configuration and themes separately.
+  File-area installations need a [complete bundle](docs/file-areas.md#complete-backup-and-fresh-restore).
+- **Optional previews.** [Restricted SFTP](docs/file-areas.md), the
+  [local directory](docs/other-boards.md) and [native encrypted mail](docs/online-mail.md)
+  have separate setup and validation. The default install leaves them off.
+
+The [source-package rehearsal](dev-docs/alpha-source-package.md) is local.
+Publication awaits owner approval. Physical SBCs, other NetBSD ports and
+production deployments remain outside the verified profile.
+
+### Other changes in development
+
 - Strengthen the concurrent schema-one migration test with bounded Busy-only
   retries and held-writer, exhaustion and non-Busy rollback controls; production
   storage behavior is unchanged.
