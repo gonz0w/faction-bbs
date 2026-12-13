@@ -218,6 +218,157 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), check.render_report(report))
 
 
+class PreviewTests(unittest.TestCase):
+    def invoke(self, layout, arguments):
+        report = layout.inspect()
+        output = io.StringIO()
+        with patch.object(check, 'inspect_install', return_value=report) as inspect, \
+                patch('sys.stdout', output):
+            code = check.main(arguments)
+        inspect.assert_called_once_with()
+        return code, output.getvalue()
+
+    def test_healthy_preview_and_unchanged_default(self):
+        layout = Layout()
+        default = ('NetBSD installation layout (metadata only).\n'
+                   'Summary: match=26 drift=0 incomplete=0 exit=0\n')
+        self.assertEqual(self.invoke(layout, []), (0, default))
+        code, output = self.invoke(layout, ['--preview'])
+        self.assertEqual(code, 0)
+        self.assertTrue(output.startswith(default))
+        self.assertIn('No layout changes indicated.', output)
+        self.assertNotIn('HOLD:', output)
+        self.assertNotIn('REVIEW:', output)
+        self.assertIn('OS administrator (root)', output)
+        self.assertIn('BBS sysop', output)
+        self.assertIn('Outside inspection:', output)
+
+    def test_mode_drift_groups_exact_resources_and_services_in_fixed_order(self):
+        layout = Layout()
+        for path in ('/etc/ssh/faction/authorized_keys', '/etc/faction/service.toml',
+                     '/etc/rc.d/faction_broker'):
+            layout.paths[path].st_mode = stat.S_IFREG | 0o640
+        report = layout.inspect()
+        output = check.render_preview(report)
+        self.assertTrue(output.startswith(check.render_report(report)))
+        self.assertEqual(report.exit_code, 1)
+        self.assertIn('REVIEW: observed mode drift requires OS administrator review.', output)
+        self.assertNotIn('HOLD:', output)
+        self.assertIn('expected type=file uid=0 gid=unspecified mode=0644', output)
+        self.assertIn('observed type=file uid=0 gid=42 mode=0640', output)
+        guidance = output.split('Maintenance preview', 1)[1]
+        self.assertEqual(guidance.count('/etc/faction/service.toml'), 1)
+        self.assertEqual(guidance.count('/etc/rc.d/faction_broker'), 1)
+        self.assertEqual(guidance.count('/etc/ssh/faction/authorized_keys'), 1)
+        self.assertNotIn('/var/db/faction', guidance)
+        self.assertLess(guidance.index('Board service/recovery (faction_broker)'),
+                        guidance.index('Dedicated member SSH (faction_sshd)'))
+        self.assertLess(guidance.index('/etc/faction/service.toml'),
+                        guidance.index('/etc/rc.d/faction_broker'))
+        self.assertEqual(output, check.render_preview(layout.inspect()))
+
+    def test_maintenance_prerequisites_are_ordered_and_do_not_claim_execution(self):
+        layout = Layout()
+        layout.paths['/etc/faction/service.toml'].st_mode = stat.S_IFREG | 0o600
+        output = check.render_preview(layout.inspect())
+        required = ['Preserve administrator settings', 'separate administrative SSH access',
+                    'close dedicated member SSH admission', 'drain sessions',
+                    'verify the backend stopped', 'complete stopped backup',
+                    'matching recovery files', 'tested restore procedure',
+                    'Recheck fresh layout', 'before reopening admission']
+        positions = [output.index(text) for text in required]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('No upgrade or revert was tested by this preview.', output)
+        for excluded in ('optional integrations', 'config contents', 'runtime health', 'board content'):
+            self.assertIn(excluded, output)
+        self.assertNotIn('chmod ', output)
+        self.assertNotIn('chown ', output)
+        self.assertNotIn('/etc/rc.d/faction_broker stop', output)
+
+    def test_missing_denied_unsafe_identity_type_or_owner_requires_hold(self):
+        for case in ('missing-file', 'missing-account', 'denied', 'unsafe', 'type', 'owner', 'identity'):
+            with self.subTest(case=case):
+                layout = Layout()
+                if case == 'missing-file':
+                    del layout.paths['/etc/faction/service.toml']
+                elif case == 'missing-account':
+                    del layout.accounts['factiond']
+                elif case == 'denied':
+                    layout.paths['/etc/faction/service.toml'] = PermissionError('SECRET')
+                elif case == 'unsafe':
+                    layout.paths['/etc/faction/service.toml'] = check.UnsafePath()
+                elif case == 'type':
+                    layout.paths['/etc/faction/service.toml'].st_mode = stat.S_IFDIR | 0o644
+                elif case == 'owner':
+                    layout.paths['/etc/faction/service.toml'].st_uid = 1002
+                else:
+                    layout.accounts['factionterm'].pw_uid = 0
+                report = layout.inspect()
+                output = check.render_preview(report)
+                self.assertIn('HOLD:', output)
+                self.assertIn('Investigate:', output)
+                self.assertNotIn('REVIEW:', output)
+                self.assertIn('No repair is authorized.', output)
+                self.assertIn('OS administrator (root)', output)
+
+    def test_unsupported_preview_holds_without_a_maintenance_sequence(self):
+        report = Layout().inspect(platform='darwin')
+        output = check.render_preview(report)
+        self.assertEqual(report.exit_code, 2)
+        self.assertIn('HOLD:', output)
+        self.assertIn('intended NetBSD host', output)
+        self.assertNotIn('1. ', output)
+
+    def test_partial_and_mode_drift_still_hold_with_incomplete_exit(self):
+        layout = Layout()
+        layout.paths['/etc/faction/service.toml'] = PermissionError('SECRET')
+        layout.paths['/etc/ssh/faction/authorized_keys'].st_mode = stat.S_IFREG | 0o600
+        code, output = self.invoke(layout, ['--preview'])
+        self.assertEqual(code, 2)
+        self.assertIn('HOLD:', output)
+        self.assertIn('incomplete=1 exit=2', output)
+        self.assertIn('/etc/ssh/faction/authorized_keys', output)
+        self.assertIn('/etc/faction/service.toml', output)
+
+    def test_preview_is_fresh_on_every_invocation(self):
+        layout = Layout()
+        code, first = self.invoke(layout, ['--preview'])
+        self.assertEqual(code, 0)
+        del layout.paths['/usr/local/libexec/faction']
+        code, second = self.invoke(layout, ['--preview'])
+        self.assertEqual(code, 1)
+        self.assertNotEqual(first, second)
+        self.assertIn('HOLD:', second)
+        self.assertIn('/usr/local/libexec/faction', second)
+
+    def test_preview_redaction_bounds_and_no_payload_or_mutation(self):
+        layout = Layout()
+        layout.accounts['factiond'].pw_dir = 'SECRET\x1b[31m' * 10000
+        layout.accounts['factionterm'] = OSError('SECRET')
+        for path in layout.paths:
+            layout.paths[path] = PermissionError('SECRET' * 10000)
+        with patch('builtins.open', side_effect=AssertionError('payload')), \
+                patch('subprocess.run', side_effect=AssertionError('command')), \
+                patch.object(check.os, 'chmod', side_effect=AssertionError('write')), \
+                patch.object(check.os, 'unlink', side_effect=AssertionError('write')), \
+                patch.object(check.os, 'mkdir', side_effect=AssertionError('write')):
+            code, output = self.invoke(layout, ['--preview'])
+        self.assertEqual(code, 2)
+        self.assertNotIn('SECRET', output)
+        self.assertTrue(all(c == '\n' or ' ' <= c <= '~' for c in output))
+        self.assertLess(len(output), 16000)
+
+    def test_preview_only_accepts_full_option_without_echo(self):
+        for args in (['--pre'], ['--preview=SECRET'], ['--preview', 'SECRET\x1b[31m']):
+            with self.subTest(args=args):
+                output = io.StringIO()
+                with patch.object(check, 'inspect_install') as inspect, patch('sys.stderr', output):
+                    self.assertEqual(check.main(args), 2)
+                inspect.assert_not_called()
+                self.assertNotIn('SECRET', output.getvalue())
+                self.assertTrue(all(c == '\n' or ' ' <= c <= '~' for c in output.getvalue()))
+
+
 class SafeMetadataTests(unittest.TestCase):
     def test_descriptor_relative_nonfollowing_walk_never_opens_payload(self):
         calls = []
