@@ -1,5 +1,5 @@
 {
-  "experiment_lock_sha256": "f4535be3e8416978e6545b2416407fae5f3bd2acd6879f84e9b4ee7b920daf10",
+  "experiment_lock_sha256": "79aed734f82faa1220757ce5858f0488d2b414e1aed11751040eb63cf7f4277b",
   "graphs": {
     "aarch64-apple-darwin": {
       "local": [
@@ -9,7 +9,7 @@
           "manifest": "crates/faction-files/Cargo.toml",
           "manifest_sha256": "488da609ac00fae0320795b3ff83711266a3b6d4e197409340a5b01324b8d14e",
           "name": "faction-files",
-          "version": "0.1.0-alpha.1"
+          "version": "0.1.0-alpha.2"
         },
         {
           "features": [],
@@ -25,7 +25,7 @@
           "manifest": "crates/faction-unix/Cargo.toml",
           "manifest_sha256": "2e0eaea46081f07c3fc76b81de83ac2d972db0c59b1e8d98d4643584dbc8210b",
           "name": "faction-unix",
-          "version": "0.1.0-alpha.1"
+          "version": "0.1.0-alpha.2"
         }
       ],
       "registry": [
@@ -530,7 +530,7 @@
           "manifest": "crates/faction-files/Cargo.toml",
           "manifest_sha256": "488da609ac00fae0320795b3ff83711266a3b6d4e197409340a5b01324b8d14e",
           "name": "faction-files",
-          "version": "0.1.0-alpha.1"
+          "version": "0.1.0-alpha.2"
         },
         {
           "features": [],
@@ -546,7 +546,7 @@
           "manifest": "crates/faction-unix/Cargo.toml",
           "manifest_sha256": "2e0eaea46081f07c3fc76b81de83ac2d972db0c59b1e8d98d4643584dbc8210b",
           "name": "faction-unix",
-          "version": "0.1.0-alpha.1"
+          "version": "0.1.0-alpha.2"
         }
       ],
       "registry": [
@@ -1051,7 +1051,7 @@
           "manifest": "crates/faction-files/Cargo.toml",
           "manifest_sha256": "488da609ac00fae0320795b3ff83711266a3b6d4e197409340a5b01324b8d14e",
           "name": "faction-files",
-          "version": "0.1.0-alpha.1"
+          "version": "0.1.0-alpha.2"
         },
         {
           "features": [],
@@ -1067,7 +1067,7 @@
           "manifest": "crates/faction-unix/Cargo.toml",
           "manifest_sha256": "2e0eaea46081f07c3fc76b81de83ac2d972db0c59b1e8d98d4643584dbc8210b",
           "name": "faction-unix",
-          "version": "0.1.0-alpha.1"
+          "version": "0.1.0-alpha.2"
         }
       ],
       "registry": [
@@ -1589,7 +1589,7 @@
     }
   },
   "manifest_sha256": "aefe1bec4a92cdd050df5a229ef72b972f6a661354f7daaf9ddc9cd548a86b5a",
-  "root_lock_sha256": "20f790feb2bec44415d134a81ad3738fd747c87593901d7a53eb48c4c7d4a4eb",
+  "root_lock_sha256": "511a06d078df0683ede019efbebb1e713b95c58032d0d4e84206dcc8a6778486",
   "schema": 1,
   "scope": "isolated-provider-auth-experiment",
   "upstream_ci_executed": false

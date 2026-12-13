@@ -33,7 +33,10 @@ Git 2.54.0 and Apple gzip 487.60.2.
 
 Read [the release notes](../CHANGELOG.md#local-board-alpha) and the
 [verification matrix](../README.md#what-we-verified). Confirm the workspace
-version and license in [Cargo.toml](../Cargo.toml). The [source build](evidence/alpha-source-build.md),
+version and license in the tagged manifest with `git show v0.1.0-alpha.1:Cargo.toml`.
+The current [Cargo.toml](../Cargo.toml) identifies alpha.2 development source.
+The alpha.1 download and verification instructions above remain applicable. The
+[source build](evidence/alpha-source-build.md),
 [NetBSD installation](evidence/alpha-netbsd-install.md) and
 [stopped recovery](evidence/alpha-netbsd-recovery.md) used source revision
 `bb42c3f1dbbd85b1da2cd76b07e73872de88f165`.

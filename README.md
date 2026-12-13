@@ -27,6 +27,9 @@ and fonts vary. Explore the [artwork](docs/artwork-nightwire.md) and
 [Verify the download](dev-docs/alpha-source-package.md#verify-the-download)
 before extracting it into an empty directory.
 
+The current checkout is [development source for `0.1.0-alpha.2`](dev-docs/evidence/alpha2-source-build.md). The published
+source prerelease and verification below describe alpha.1.
+
 This alpha is for a small, independently operated board.
 Start with the [NetBSD quickstart](docs/quickstart-netbsd.md). The shared Rust
 service uses SQLite and base OpenSSH. The installer leaves both services
@@ -100,6 +103,12 @@ This creates a local sysop account and enters the owner console. It opens no
 listener. **Never use this owner-capable command as an SSH forced command.**
 See [local development](docs/local-development.md) for registration, approval,
 posting, recovery and tests.
+
+The local CLI can operate without public internet. An offline Cargo build needs
+the locked dependencies cached. SSH guests need a reachable board, such as on a
+private LAN, an invitation key and local approval. Local chat and room posts are
+readable by the operator. Optional device-encrypted home mail exchange requires
+reaching a configured home service.
 
 For a networked board, follow the **[NetBSD first-install guide](docs/quickstart-netbsd.md)**
 and [restricted SSH guide](docs/restricted-ssh.md). The installer leaves services
