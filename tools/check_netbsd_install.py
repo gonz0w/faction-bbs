@@ -20,6 +20,7 @@ class Finding:
     expected: str
     observed: str
     reason: str
+    mode_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,7 +208,9 @@ def inspect_install(*, platform=None, user_lookup=None, group_lookup=None,
             status, reason = 'incomplete', 'owner-unresolved'
         else:
             status, reason = ('match', 'matches') if matches else ('drift', 'metadata-drift')
-        findings.append(Finding(path, status, expected, observed, reason))
+        mode_only = (status == 'drift' and actual_kind == kind and info.st_uid == uid
+                     and (group_name is None or info.st_gid == gid))
+        findings.append(Finding(path, status, expected, observed, reason, mode_only))
     return Report(tuple(findings))
 
 
@@ -225,6 +228,64 @@ def render_report(report: Report) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def _impact(resource: str) -> str:
+    if resource in ('factionipc', 'factiond', 'factionterm', 'account-separation',
+                    '/usr/local', '/usr/local/libexec', '/etc/rc.conf.d',
+                    '/var/log/faction-broker.log'):
+        return 'Board and dedicated member SSH'
+    if (resource.startswith('/etc/ssh/faction') or resource in (
+            '/home/factionterm', '/etc/rc.d/faction_sshd',
+            '/etc/rc.conf.d/faction_sshd', '/usr/local/libexec/faction-tty')):
+        return 'Dedicated member SSH (faction_sshd)'
+    return 'Board service/recovery (faction_broker)'
+
+
+def render_preview(report: Report) -> str:
+    """Explain fresh observations, without turning them into repair authority."""
+    lines = [render_report(report).rstrip(), '',
+             'Maintenance preview (fresh observations). No changes made.',
+             'Authority: OS administrator (root) reviews host resources.',
+             'The BBS sysop coordinates members. That role grants no OS privileges.']
+    changed = [finding for finding in report.findings if finding.status != 'match']
+    if not changed:
+        lines.append('No layout changes indicated.')
+    elif any(finding.resource == 'platform' for finding in changed):
+        lines.extend(('HOLD: unsupported inspection; no maintenance sequence available.',
+                      'Investigate: run the checker on the intended NetBSD host.'))
+    else:
+        if any(not finding.mode_only for finding in changed):
+            lines.extend((
+                'HOLD: resolve incomplete, missing, identity, type or ownership findings first.',
+                'Investigate: OS administrator must verify accounts and path metadata locally.',
+                'Do not follow unsafe links or change resources with unresolved metadata.',
+            ))
+        else:
+            lines.append('REVIEW: observed mode drift requires OS administrator review.')
+        for impact in ('Board and dedicated member SSH',
+                       'Board service/recovery (faction_broker)',
+                       'Dedicated member SSH (faction_sshd)'):
+            resources = [finding.resource for finding in changed if _impact(finding.resource) == impact]
+            if resources:
+                lines.append(f'{impact} - OS administrator (root):')
+                lines.extend(f'  {resource}' for resource in sorted(resources))
+        lines.extend((
+            'Before any separately approved maintenance:',
+            '1. Preserve administrator settings and verify separate administrative SSH access.',
+            '2. Notify members, close dedicated member SSH admission, drain sessions,',
+            '   then verify the backend stopped. Never remove live locks.',
+            '3. Verify a complete stopped backup and matching recovery files',
+            '   (binaries, config, state and schema), with a tested restore procedure.',
+            '4. Recheck fresh layout, configuration and service health',
+            '   before reopening admission.',
+        ))
+    lines.extend((
+        'No repair is authorized. No upgrade or revert was tested by this preview.',
+        'Outside inspection: optional integrations, config contents, runtime health,',
+        'board content, backup completeness and restore validity.',
+    ))
+    return '\n'.join(lines) + '\n'
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
         # argparse's normal error includes arbitrary caller-controlled tokens.
@@ -232,14 +293,16 @@ class _Parser(argparse.ArgumentParser):
 
 
 def main(argv=None) -> int:
-    parser = _Parser(prog='check_netbsd_install.py', description=__doc__)
+    parser = _Parser(prog='check_netbsd_install.py', description=__doc__, allow_abbrev=False)
+    parser.add_argument('--preview', action='store_true',
+                        help='explain maintenance prerequisites. Never apply changes.')
     try:
-        parser.parse_args(argv)
+        args = parser.parse_args(argv)
     except ValueError:
-        print('Unsupported arguments; use --help. No inspection performed. exit=2', file=sys.stderr)
+        print('Unsupported arguments. Use --help. No inspection performed. exit=2', file=sys.stderr)
         return 2
     report = inspect_install()
-    print(render_report(report), end='')
+    print(render_preview(report) if args.preview else render_report(report), end='')
     return report.exit_code
 
 

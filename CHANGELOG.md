@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add a read-only NetBSD first-install layout checker for durable account and file metadata. Native validation is pending.
+- Add a read-only NetBSD first-install layout checker and maintenance preview for durable account and file metadata. Native validation is pending.
 
 [Compare main with the source alpha](https://github.com/gonz0w/faction-bbs/compare/v0.1.0-alpha.1...main).
 
