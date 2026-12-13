@@ -137,15 +137,55 @@ Never delete live pidfiles or credential lock files.
 /etc/rc.d/faction_broker onestop
 ```
 
-As the board owner, create a new private snapshot file:
+### Rehearse recovery before you need it
+
+For the default local board, stop both services as shown above and close
+all local consoles. Confirm both services report stopped with `onestatus`.
+The core exporter supports online snapshots, but this rehearsal uses a stopped
+board. If you installed file areas, use the [complete stopped backup](file-areas.md#complete-backup-and-fresh-restore)
+and [bundle checks](backup-checks.md) instead. The core export includes the
+catalog and leaves file bytes behind.
+
+Run the following commands as root to switch to the board owner. Create the
+private backup directory once. Choose a new filename for each export. Stop
+if any command fails.
 
 ```sh
-su - factiond -c '/usr/local/libexec/faction --state-dir /var/db/faction export /home/factiond/board-backup.json'
-su - factiond -c '/usr/local/libexec/faction verify-export /home/factiond/board-backup.json'
+su - factiond -c 'mkdir -m 700 /home/factiond/backups'
+su - factiond -c '/usr/local/libexec/faction --state-dir /var/db/faction export /home/factiond/backups/board-001.sqlite3'
+su - factiond -c '/usr/local/libexec/faction verify-export /home/factiond/backups/board-001.sqlite3'
 ```
 
-Backups contain private plaintext data and password hashes; protect them and
-copy them off-host securely. Back up your theme/art and operator configuration
-separately. Rehearse [restore](export-restore.md) into an empty state directory
-before depending on a backup. See [service lifecycle](service-lifecycle.md) for
-crash recovery, worker rollback and configuration checks.
+Check the reported counts against your board. The SQLite snapshot (mode `0600`)
+contains plaintext private content, account approvals, password hashes, room
+posts, unread positions and retained local chat. Live sessions do not carry
+over. Verification checks structure and integrity. It cannot prove who made
+the snapshot. Protect trusted copies in transit and off-host storage.
+
+Restore to a **path that does not exist** under the private directory. Even an
+empty destination directory will be refused. Leave the original board intact.
+Wait for restore to finish before you open the new board.
+
+```sh
+su - factiond -c '/usr/local/libexec/faction --state-dir /home/factiond/backups/rehearsal-001 restore /home/factiond/backups/board-001.sqlite3'
+su - factiond -c '/usr/local/libexec/faction --state-dir /home/factiond/backups/rehearsal-001 login --plain'
+```
+
+Use your own approved account. Press **R** and Enter to list rooms, then **H**
+and Enter to read a known post by room ID. Log out with **Q** and Enter. If you
+control a pending test account, repeat the login command and confirm that it
+cannot reach the menu.
+
+A failed restore can leave output behind. Inspect it with services stopped
+and retry with a fresh name. Never merge histories or copy old WAL files into
+the restored board.
+
+Keep protected copies of the matching binaries, theme and art, optional
+packs, service and rc settings, SSH configuration and invitation keys
+separately. Back up external door saves with their host. Members retain their
+own private mail vaults and keys on their devices.
+
+For upgrade rollback, use the matching older binaries and verified pre-upgrade
+backup in fresh paths. Reconcile later revocations and password changes before
+allowing remote access. Review the [cutover procedure](export-restore.md#restore-and-cutover)
+and [service configuration](service-lifecycle.md) before switching boards.
