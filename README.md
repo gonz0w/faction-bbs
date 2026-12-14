@@ -143,8 +143,9 @@ The protocols have separate jobs:
   Local channels are never bridged automatically by name.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
-  validation. Live peering and news-provider subscriptions remain planned; article
-  formatting does not publish a room.
+  validation. A [loopback research fixture](dev-docs/invited-news.md) exchanged
+  a consented post and reply between two independent boards. Member peering and
+  news-provider subscriptions remain planned.
 - **XMPP/OMEMO:** optional [manual encrypted private mail](docs/online-mail.md),
   with invited independent home boards. Keys and decryption stay on the member's
   device. An ordinary SSH BBS session never receives private-mail plaintext or keys.

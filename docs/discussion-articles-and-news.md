@@ -1,7 +1,8 @@
 # Discussion articles and optional news connections
 
-Status: bounded profile v2, metadata migration and independent offline INN checks implemented, 2026-10-21; network
-adapters remain planned. Discussion-room
+The bounded profile v2, metadata migration and independent offline INN checks
+are implemented. A [loopback peer fixture](../dev-docs/invited-news.md) tested
+invited discussion sharing. Network adapters remain planned. Discussion-room
 posts should use a Netnews-compatible article representation. Live IRC channels
 and encrypted XMPP private chat/mail keep their respective formats. Keep the
 Citadel experience: enter a room, read new posts in order, post and reply.
@@ -37,17 +38,19 @@ Limits remain 24 KiB wire, 4 KiB headers, 16 KiB decoded body, 998 physical inpu
 bytes per line, four groups and sixteen emitted references. Local projection scans
 at most 128 ancestors, keeping root plus nearest fifteen. Header injection,
 duplicates, invalid IDs/calendar/weekday/time values and self/duplicate references
-fail. Strict normalized comparison distinguishes duplicate from conflicting IDs;
-persistent remote import/dedup and relay Path equivalence remain #101/#104.
+fail. Strict normalized comparison distinguishes duplicate from conflicting IDs.
+The invited peer fixture tested in-memory replicas and deduplication. Persistent
+import, production relay Path equivalence and provider behavior remain open.
 
 [Post metadata](post-metadata.md) stores stable local IDs, authored/default subjects
 and new-post UTC times in schema 6. The reader shows them. [Local article
 projection](room-articles.md) supplies reserved author/group/Path aliases and bounded
 References without publishing codec output. Legacy dates remain unknown. The
-current composer remains ASCII; #114 owns versioned internationalized composing.
+[Unicode subject support](unicode-subjects.md) is available in the composer.
 [Original INN software checks](../dev-docs/research/0048-offline-inn-article-validation.md)
-now pass on macOS and native NetBSD; real peer/provider policy and runtime remain
-#101/#104. ADRs 0036–0039 record the successive bounded increments.
+now pass on macOS and native NetBSD. The invited peer fixture is research and
+provider integration remains #104. ADRs 0036–0039 record the successive bounded
+increments.
 
 ## Article formatting before network transport
 
@@ -81,11 +84,16 @@ reject unsupported multipart/binary articles explicitly.
 
 ## Independent peers and external news providers
 
-NNTP is now the first transport to validate for deliberately shared discussion
-rooms. Existing news software should provide interoperability controls before
-adopting a service/library. XMPP PubSub, Matrix and ActivityPub remain alternatives
-if a named NNTP requirement fails; a broad comparison need not delay the bounded
-local article model. See [research 0047](../dev-docs/research/0047-modern-terminal-and-federation-options.md).
+The [invited news fixture](../dev-docs/invited-news.md) tested two independent
+Rust board processes with separate SQLite databases on loopback. A consented post
+and referenced reply crossed the boards. A private group stayed on its board.
+The test covered reconnect, deduplication and denied POST. A Python harness served
+a restricted NNTP subset over mutual TLS to the independent standard-library
+`nntplib` reader. Local chronological readers passed plain and ANSI PTY checks.
+Private describes where the group stays and does not add a local reader ACL.
+This research fixture has no deployment or member adapter. XMPP PubSub, Matrix
+and ActivityPub remain alternatives if a named NNTP requirement fails. See
+[research 0047](../dev-docs/research/0047-modern-terminal-and-federation-options.md).
 
 An invited Faction peer and a provider reader account are different relationships.
 A provider may allow reading or posting to selected groups without accepting a
@@ -119,9 +127,8 @@ Encrypted mail/attachments remain [member-device work](private-mail.md).
 
 ## Build gates
 
-First implement and round-trip the local supported article profile with malformed
-header/terminal, old-post migration and export/restore fixtures. Then use two
-independently controlled software nodes: one explicitly shared room, one private
-room, denied subscriptions/posting, history boundaries, reconnect/gap/dedup/loop
-controls and provider-off local operation. Measure complete adapter memory, CPU,
-disk and bandwidth on NetBSD. No physical SBC prerequisite or new 250-user claim.
+The local profile and invited peer fixture provide bounded evidence for the
+article and sharing direction. A member adapter needs its own implementation
+and validation. Provider behavior remains separate in #104. Measure complete
+adapter memory, CPU, disk and bandwidth on NetBSD before adoption. No physical
+SBC prerequisite or new 250-user claim.
