@@ -2,7 +2,17 @@
 
 ## Unreleased
 
-- Add a read-only NetBSD first-install layout checker and maintenance preview for durable account and file metadata. See the [NetBSD ARM64 installation and recovery rehearsal](dev-docs/evidence/alpha2-netbsd-rehearsal.md).
+### Alpha.2 candidate
+
+- Inspect the [NetBSD quickstart layout](docs/quickstart-netbsd.md#check-the-installed-layout-unreleased)
+  and preview maintenance without changing host settings. The report compares
+  account and file metadata. Service health and configuration contents require
+  separate checks.
+- The [NetBSD 11 ARM64 rehearsal](dev-docs/evidence/alpha2-netbsd-rehearsal.md)
+  covered fresh installation, approved ANSI and plain SSH access, pending
+  denial, stopped replacement and fresh-path recovery from alpha.1.
+  Both builds use schema 20. Keep the pre-change backup, settings and binaries.
+  File bytes and device-private mail need separate recovery.
 
 [Compare main with the source alpha](https://github.com/gonz0w/faction-bbs/compare/v0.1.0-alpha.1...main).
 
@@ -10,7 +20,7 @@
 
 ### Local-board alpha
 
-The [workspace](Cargo.toml) declares `0.1.0-alpha.1`. This source prerelease is for
+The [tagged workspace](https://github.com/gonz0w/faction-bbs/blob/v0.1.0-alpha.1/Cargo.toml) declares `0.1.0-alpha.1`. This source prerelease is for
 sysops who want to build a small, invite-only board from source. It runs the
 shared Rust backend with SQLite and base OpenSSH. Follow the
 [NetBSD quickstart](docs/quickstart-netbsd.md) to install, initialize the
