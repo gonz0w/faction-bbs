@@ -76,9 +76,12 @@ its selected channel/draft and requires an explicit join before sending again.
 It never redirects a private draft to `#lobby`.
 
 Every channel is local. No shared-channel toggle, network subscription or outbound
-adapter exists. The original local-chat increment keeps shared-channel federation explicit and
-separate from local accounts, room data and private channels. Private chat grants
-do not add private-room ACLs to the message boards.
+adapter exists. Private chat grants do not add private-room ACLs to the message
+boards.
+
+In the [invited live chat design](../dev-docs/invited-live-chat.md), a shared
+conversation has its own destination. Even if two sysops both name a local
+channel `#shared`, joining it keeps your messages on that board.
 
 ## History, leases and bounds
 
