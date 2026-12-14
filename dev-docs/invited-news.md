@@ -1,0 +1,172 @@
+# Invited discussion rooms over NNTP
+
+**Decision for [#101](https://github.com/gonz0w/faction-bbs/issues/101), December 13, 2026.**
+Continue with read-only pulls between explicitly paired boards. Keep each
+board authoritative for its own posts. A reply is a new local publication
+that the other board pulls. Neither side needs write access to its peer.
+The shipping [room reader](../docs/room-reading.md) stays local.
+
+Confidence is **moderate** for this design and high for the narrow exchange
+below. Faction has no deployed news service or member peering interface.
+Dropping the experiment costs no schema change. Once real posts replicate,
+turning off a subscription cannot recall copies. That is the expensive
+decision. Require sysop and author consent before crossing that boundary.
+
+## What ran
+
+Two [Rust test processes](../crates/faction-core/tests/invited_news.rs)
+each opened their own disposable SQLite board, bootstrapped their own sysop,
+approved a member, created two rooms and projected an authored post through
+[the existing codec](../docs/article-profile.md). The board processes never
+read each other's databases. A single [test harness](../tools/check_invited_news.py)
+had access to both directories. It served each board's one authorized article
+in turn and used CPython's independent [NNTP client][client] to retrieve it
+over loopback. Only the bytes returned by the client went into the other
+process's input file. This tests independent board state and real protocol
+framing. It provides no OS isolation between operators.
+
+| Control | Observed outcome |
+| --- | --- |
+| TLS before greeting | Two one-day synthetic certificates, each trusted by the other side, with server loopback IP verification and mandatory client certificate. Both directions negotiated TLS 1.2. No client certificate and an incorrect server trust anchor failed at both ends. |
+| Read-only access | 201 greeting, CAPABILITIES, GROUP and numbered ARTICLE. Private group returned 411, no group 412, missing number 423 and POST 440. No listing, lookup by Message-ID, authenticated posting or transit feed. |
+| Post and reply | The subscriber pulled the owner's 384-byte article. The owner pulled a 467-byte reply with the original Message-ID in References. The reader reversed dot stuffing and preserved the exact canonical bytes including trailing LF semantics. |
+| Reconnect and withdrawal | Each side fetched the same article through a fresh TLS connection. Exactly one replica survived. Removing reader access on the open connection refused the next ARTICLE with 400. Both listeners closed. |
+| Local-only control | Each board authored a marked post in an unshared room. Publication consent failed for that post. Only the two expected shared texts crossed. Local post counts and unread cursors were unchanged by import and replay. |
+
+The word *private* here describes **which board may export the room**.
+It adds no per-room restriction between locally approved readers.
+The TLS endpoints and both operators can read shared text. There is no
+end-to-end encryption. The harness uses fixed roles and pinned test trust,
+without discovery, a real provider, a public listener or a full news server.
+
+## Boundaries for sharing
+
+The [model](../crates/faction-core/tests/invited_news/model.rs) and offline
+tests exercise these rules separately from the wire. They do not implement
+a durable subscription or continuous live approval checks in a server.
+
+1. Each local sysop selects one room and the configured peer. Only this pair
+   maps to `faction.invited`. A board's private room name, number and ordinary
+   local group alias are never routing instructions. A new subscription
+   starts after the current last post. Sharing older text also needs explicit
+   history permission and the author's exact post grant. Removal clears grants.
+2. Recheck the current approved author, room, post, sysop moderation and
+   consent before projection. Refuse pending or stale sessions. Preserve the
+   date, subject and body. Replace local routing metadata with one test group,
+   a reserved peer alias and a stable test Message-ID. Keep only known shared
+   parent references. A header conveys no account, role or approval.
+3. Accept only canonical profile v2 with the configured origin, exact Path,
+   one group and known references. Reject cross-posts, reflected or additional
+   hops, foreign IDs, control or authority headers and conflicting copies.
+   Inspect decoded text too. Encoded subjects and quoted-printable folding can
+   conceal local file markers in raw bytes. The fixture's sentinel checks
+   cannot prevent a human typing sensitive information.
+4. Order replicas by arrival, with a separate read cursor. A remote Date or
+   server article number never sets local ordering or unread state. The model
+   exposes at most four replica entries. It keeps up to 16 complete received
+   articles for conflict and replay checks, even after moderation or eviction.
+   Entry 17 fails closed. Outbound articles, grants and denials each cap at 16.
+   The model caps each wire article at 4 KiB. The outer client sink caps it
+   at the codec's 24 KiB. None of these maps survive restart.
+5. Either sysop may stop sharing. A moderator can suppress an export or
+   remove an imported entry locally. Never forward an import, execute remote
+   cancel/control commands, or redirect a failed publication. No account store,
+   file, IRC traffic, XMPP content, key or approval data belongs in this path.
+   Permanent publication and external provider access require separate consent.
+
+For a real service, bind peer credentials to a subscription generation.
+Revalidate before serving each article, including a retry from an existing
+connection. The fixture stages an authorized snapshot and simulates service
+withdrawal separately. Its Python reader cannot observe a later Rust account
+revocation. Require a durable ID/conflict index and explicit retention limits
+before reopening after a crash. Show missing ranges, stop on renumbering or
+uncertain state and require a fresh authorized starting point. Never infer
+backfill permission from a reconnect. Use bounded retries with backoff outside
+the local session. A peer outage must leave reading and writing locally usable.
+
+## Protocol and reuse decision
+
+[Article syntax](https://www.rfc-editor.org/rfc/rfc5536) is separate from
+[NNTP commands](https://www.rfc-editor.org/rfc/rfc3977) and
+[injection and relay duties](https://www.rfc-editor.org/rfc/rfc5537).
+This narrow reader subset uses [implicit TLS](https://www.rfc-editor.org/rfc/rfc8143).
+It makes no general RFC conformance claim. Independently injected articles
+can add Xref or Injection fields or change Path. The v2 allowlist rejects
+them. Do not silently strip headers or conflate changed articles.
+
+| Choice | Fit and cost |
+| --- | --- |
+| Local only | Existing default with no network cost. Preserves the classic fallback. |
+| Paired private reader pulls | Narrowest tested path for discussion. Operator-controlled endpoints and reciprocal read-only permissions. Neither a sender signature nor universal federation. |
+| Full INN service | [nnrpd](https://www.eyrie.org/~eagle/software/inn/docs-2.7/nnrpd.html) supports [reader ACLs](https://www.eyrie.org/~eagle/software/inn/docs-2.7/readers.conf.html). Static configuration changes alone cannot revoke an established reader on every action. [innfeed](https://www.eyrie.org/~eagle/software/inn/docs/innfeed.html) has distinct transit permissions, queues and retry costs. |
+| External provider | A reader account may permit reading or posting. It grants no feed rights. Keep [provider subscriptions](https://github.com/gonz0w/faction-bbs/issues/104) separate and initially read-only. |
+
+NetBSD pkgsrc [INN 2.7.3nb4][pkg] declares modified BSD and GPLv2 terms.
+The [distfile][dist] is 2,832,795 bytes with eight listed patches. Its C build
+uses libtool, OpenSSL, SQLite, Perl and system build tools. [Suggested hooks][opts]
+include Perl with MIME-tools, GD and DBD-SQLite, GnuPG 2 and canlock.
+Disabling GnuPG 2 selects GnuPG. Packaging adds a news user, spool, service,
+setuid innbind and setgid inews. Administration includes patching, certificate
+rotation, ACLs, expiry, spool quotas and recovery. The prior
+[INN 2.7.4 offline checks](research/0048-offline-inn-article-validation.md)
+did not run this package or prove live server compatibility.
+
+**Adoption remains blocked.** The tested reader is a reference only.
+[Python removed nntplib in 3.13](https://docs.python.org/3/library/nntplib.html).
+No new crate or package entered Faction. The locked source and license
+[inventory](dependencies/README.md) check passed for 51 NetBSD ARM64 and
+52 Linux x86-64 registry packages. The isolated Python run used the standard
+library, with 98 file-backed module origins inspected, plus interpreter
+built-ins and native system libraries. No JS/TS or Node dependency was added.
+The [Python license](https://docs.python.org/3.9/license.html) and native
+library terms remain separate. No interpreter or news package is redistributed.
+
+The [decision gates](research/decision-framework.md) for local independence
+and classic access pass for the unchanged product. Approval, isolation,
+privacy and resource controls have fixture evidence only. Full transitive
+source, build and redistribution review for a maintained service, independent
+server compatibility, persistent recovery and complete NetBSD measurements
+remain unknown. Do not rank or adopt a runtime on these results. Revisit
+[PubSub, Matrix or ActivityPub](research/0047-modern-terminal-and-federation-options.md)
+only if private access, independent interoperability or small-host costs rule
+out the NNTP path.
+
+## Reproduce the observation
+
+Tested on arm64 macOS with Rust 1.96.0, CPython 3.9.6, LibreSSL 2.8.3 and
+OpenSSL CLI 4.1.0 for temporary keys. The host nntplib.py SHA-256 was
+`4ff3d30528c355d965d93ccc123d31284905c0922befa08ad36387d2a8bbe84e`.
+The client explicitly verifies the peer and disables netrc. Use a private
+temporary directory, a trusted test executable and synthetic data only.
+Default tests launch no network services.
+
+```sh
+python3 -B -m unittest discover -s tools -p test_check_invited_news.py
+cargo +1.96.0 test --locked --offline --release -p faction-core --test invited_news
+cargo +1.96.0 test --locked --offline --release -p faction-core --test invited_news --no-run
+# Set NEWS_TEST to the exact invited_news executable reported by Cargo.
+/usr/bin/python3 -IBS -X importtime tools/check_invited_news.py --test-binary "$NEWS_TEST"
+```
+
+The final run took 2.92 seconds wall time and 2.12 CPU seconds including
+fixture setup. Harness peak RSS was 25,935,872 bytes and the largest child
+reported 25,542,656 bytes. Counting two simultaneous children at that
+high-water mark gives a conservative three-process estimate of 77,021,184
+bytes, not a measured simultaneous peak. The test executable was 2,707,632
+bytes. Temporary file lengths totaled 983,031 bytes just before removal.
+The harness counted 3,092 NNTP application bytes including reconnects,
+excluding TLS and TCP overhead. No NetBSD, physical SBC, sustained traffic
+or capacity inference follows.
+
+Each direction exercised two rejected and two authenticated connections.
+The fixture limited requests to 512 bytes, 12 commands per connection,
+three-second socket timeouts and a 30-second offer deadline. It reaped both
+children and removed the private state and certificates. Separate
+[room PTYs](../tools/smoke_room_reader.py) verified 40×18 plain and ANSI
+reading, wrapping, order, partial reads and complete-message acknowledgment.
+No terminal displayed a remote article in this experiment.
+
+[client]: https://docs.python.org/3.9/library/nntplib.html
+[pkg]: https://github.com/NetBSD/pkgsrc/blob/e958a414ec54d78df96bad2f53019a1ef0f6b261/news/inn/Makefile
+[dist]: https://github.com/NetBSD/pkgsrc/blob/e958a414ec54d78df96bad2f53019a1ef0f6b261/news/inn/distinfo
+[opts]: https://github.com/NetBSD/pkgsrc/blob/e958a414ec54d78df96bad2f53019a1ef0f6b261/news/inn/options.mk
