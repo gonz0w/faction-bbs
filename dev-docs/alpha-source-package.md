@@ -51,6 +51,37 @@ Continue directly to [archive creation](#make-and-verify-the-archive) in
 the same shell. Use only a private scratch directory. The dry-run checksum
 belongs to the exact commit tested. It cannot verify a later release.
 
+### Alpha.2 dry-run result
+
+[Issue #459](https://github.com/gonz0w/faction-bbs/issues/459) checked clean
+commit [250627f](https://github.com/gonz0w/faction-bbs/commit/250627f345b0fe41d0485d79f125f8cc4e185b12).
+This identifies the **local dry run only**. It predates this result and any
+merge, tag or publication. The published alpha.1 checksum above is unchanged.
+
+| Item | Observed result |
+| --- | --- |
+| Filename | `faction-bbs-0.1.0-alpha.2-src.tar.gz` |
+| Commit in tar header | `250627f345b0fe41d0485d79f125f8cc4e185b12` |
+| Compressed size | 66,055,833 bytes |
+| SHA-256 | `f8c3c7e844bea3306468f6ede27846b91c94996967b9fddd5fe94ecd628dfb09` |
+| Tools | Git 2.54.0, Apple gzip 487.60.2, bsdtar 3.5.3, Python 3.14.7 |
+| Integrity | The sidecar passed for the original and rejected a copy with one appended byte as a mismatch, exit 1. |
+
+All 19,635 tracked files matched their Git blobs and extracted bytes
+(285,099,798 bytes total). Archive executable bits matched. There were no
+extra files, unsafe paths, listed private-key formats, VM images or local
+build and state directories. The two public CA test fixtures were present.
+Checks covered licenses, themes, installer, templates, native helpers,
+layout checker and tests, guides, all 19 workspace members at
+`0.1.0-alpha.2` and 13 maintained Cargo locks. The repository and historical
+evidence checks passed in both the checkout and fresh extraction.
+
+Only seven Markdown files differed from the measured build revision
+`51def7ddfd0eac81eb847eba59601d6b3d49fc3f`. The host and NetBSD records
+therefore cover the same build and deployment inputs. The dry run did not
+repeat the builds or start a board. Recreate the archive and verify its
+checksum and contents from the exact revision selected for publication.
+
 ## Rehearse from the tag
 
 The remaining commands create a local archive from a clean checkout with
