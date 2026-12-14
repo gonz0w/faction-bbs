@@ -135,9 +135,12 @@ board still requires that sysop's approval.
 
 The protocols have separate jobs:
 
-- **IRC/IRCv3:** the direction for optional federated public/shared chat. Current
-  chat is local and IRC-style. The [invited live chat experiment](dev-docs/invited-live-chat.md)
-  models consent between two boards in one process. No IRC connection is available.
+- **IRC/IRCv3:** optional shared chat remains research. Plain and ANSI chat are
+  local. Members need no IRC service.
+  A [test-only IRC experiment](dev-docs/invited-irc.md) exchanged messages in both
+  directions between two independent board databases in one process, using two
+  loopback ngIRCd 29 servers. It also checked disconnect, local privacy and rejoin.
+  Local channels are never bridged automatically by name.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
   validation. Live peering and news-provider subscriptions remain planned; article

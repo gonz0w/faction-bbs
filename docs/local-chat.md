@@ -81,7 +81,9 @@ boards.
 
 In the [invited live chat design](../dev-docs/invited-live-chat.md), a shared
 conversation has its own destination. Even if two sysops both name a local
-channel `#shared`, joining it keeps your messages on that board.
+channel `#shared`, joining it keeps your messages on that board. Both plain
+and ANSI chat work without an IRC service. The [two-server IRC experiment](../dev-docs/invited-irc.md)
+runs only in a test harness.
 
 ## History, leases and bounds
 

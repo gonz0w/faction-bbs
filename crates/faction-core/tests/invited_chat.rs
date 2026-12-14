@@ -1,6 +1,8 @@
-//! Test-only policy experiment. No wire protocol, terminal, persistence or security claim.
+//! Test-only policy and opt-in wire research; no production integration or trust claim.
 #[path = "invited_chat/model.rs"]
 mod model;
+#[path = "invited_chat/wire.rs"]
+mod wire;
 
 use faction_core::{Board, ChatKind, Session, Status, request_id};
 use model::{CHANNEL, Link, MAX_BODY, Side};
