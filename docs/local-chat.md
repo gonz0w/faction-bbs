@@ -85,8 +85,12 @@ The [session consent API](../dev-docs/invited-live-chat.md#session-consent-api)
 models an invitation between two boards in memory. The test-only
 [terminal consent fixture](../dev-docs/invited-live-chat.md#terminal-consent-fixture)
 injects an adapter into two synthetic terminal sessions. It does not add a shared
-destination to deployed chat. Runtime transport is separate work (#479). Both
-plain and ANSI local chat work without an IRC service.
+destination to deployed chat. The [IRC transport qualification](../dev-docs/irc-transport.md)
+considers one outbound Rust client per board for isolated tests. Before connecting live boards,
+each board must verify consent independently and keep chat responsive while
+the encrypted connection stalls.
+Ordinary local chat, including ANSI and plain fallback, still needs no IRC service
+and has no new runtime command.
 
 In the fixture, `/shared` previews the owner board, invited board, channel and
 visibility to both operators. Type exactly `JOIN` to consent for that session.

@@ -1,0 +1,185 @@
+# A Rust transport for one invited IRC channel
+
+**Decision for [#479](https://github.com/gonz0w/faction-bbs/issues/479), December 16, 2026.**
+Proceed with isolated tests of one outbound Rust client per board, connected
+to the owner's private Ergo service. **Do not enable it in the board service.**
+Two pieces of evidence are missing. Each process must enforce consent without
+access to the other board, and TLS must make bounded progress without delaying
+local sessions. Ordinary ANSI and plain [chat](../docs/local-chat.md) stays local.
+
+This is a source review at [d4e5a9a](https://github.com/gonz0w/faction-bbs/tree/d4e5a9ad26998bee7878046d52380a98fafdb9c3).
+The limits and protocol below are proposed acceptance conditions. No new wire
+test, NetBSD execution, package change or deployment took place.
+
+## What can carry over
+
+- The [verified IRC trial](verified-irc.md) exchanged text between two Rust
+  processes on macOS loopback. Keep the private service profile and strict
+  [registration checks](../crates/faction-core/tests/verified_irc/transport.rs).
+  Its Python TLS process and reader thread cannot run in the
+  [owner process envelope](../docs/process-confinement.md). Fork is disabled.
+  Descriptor handoff and two credential workers use all three extra threads.
+- The [consent API](../crates/faction-core/src/shared_chat.rs) checks real
+  leases but `offer` takes both boards. `display` checks both participation
+  counters and the sender's high-water mark. The [terminal prompt](../crates/faction-pages/src/shared_chat.rs)
+  takes that same object. Serializing its opaque event would preserve the wrong
+  trust model. Conversely, the [wire trial](../crates/faction-core/tests/verified_irc/policy.rs)
+  hardcodes the remote handle `same`. Neither proves independent member consent.
+- Use the existing [service poll loop](../crates/faction-service/src/main.rs)
+  and Rust socket facilities. The provider's [TCP connector](../crates/faction-provider/src/tcp_connect.rs)
+  illustrates nonblocking connect and checking the socket error, but its own
+  wait loop and [deadline-based TLS](../crates/faction-provider/src/tls.rs)
+  would occupy the board loop. The [XMPP stack](../crates/faction-xmpp/Cargo.toml)
+  already uses native TLS and Tokio. Adding a second scheduler would still
+  leave IRC identity, consent and framing to implement. Keep both optional
+  products out of the board dependency graph.
+
+## Candidate and evidence limits
+
+Use a narrow Rust IRC state machine over a nonblocking
+[`SslStream`](https://docs.rs/openssl/latest/openssl/ssl/struct.SslStream.html) from
+rust-openssl and a maintained system OpenSSL 3.5 LTS installation. No general
+IRC command passthrough, new application FFI or vendored crypto. The
+[upstream changelog](https://raw.githubusercontent.com/rust-openssl/rust-openssl/master/openssl/CHANGELOG.md)
+records memory-safety fixes in 0.10.82 on November 1. Use that release as the
+review floor for new work. This observation does not establish exposure of
+any existing feature.
+
+| Evidence inspected | Consequence |
+| --- | --- |
+| [Wrapper 0.10.82](https://raw.githubusercontent.com/rust-openssl/rust-openssl/openssl-v0.10.82/openssl/Cargo.toml) and [sys 0.9.118](https://raw.githubusercontent.com/rust-openssl/rust-openssl/openssl-v0.10.82/openssl-sys/Cargo.toml) | Both declare Rust 1.80, below [Faction's 1.96](../Cargo.toml). Check the exact pair with optional features off. The wrapper is Apache-2.0 and sys is MIT. Preserve dependency notices separately from Faction's BSD license. |
+| [OpenSSL support](https://openssl-library.org/policies/releasestrat/) and [license](https://openssl-library.org/source/license/) | 3.5 LTS runs through April 8, 2030 under Apache-2.0. Require maintained patches, matching headers, libraries and trusted provider configuration. Verify the actual linked library. |
+| [Rust target table](https://doc.rust-lang.org/rustc/platform-support/netbsd.html) and [previous provider trial](evidence/provider-authority-netbsd/README.md) | NetBSD amd64 is tier 2 with host tools. ARM64 is tier 3. The earlier ARM64 VM used Rust 1.96 and base OpenSSL 3.5.7 for a different adapter. Neither that result nor the Ergo cross-build proves this client links or runs. |
+| [Unix library discovery](https://docs.rs/openssl/latest/openssl/) | Verify the target sysroot and library selection. A host pkg-config result, unreviewed system fallback, missing supported TLS installation or required new package blocks adoption. |
+
+The [provider lock](../crates/faction-provider/Cargo.lock) selects 0.10.81
+and sys 0.9.117. With Cargo 1.96, the following read-only query and its
+`x86_64-unknown-netbsd` counterpart showed the same 17 packages including
+the wrapper and build dependencies.
+
+```sh
+cargo +1.96.0 tree --offline --locked --manifest-path crates/faction-provider/Cargo.toml \
+  --target aarch64-unknown-netbsd -p openssl@0.10.81 -e normal,build
+```
+
+Alongside those two packages the graph includes bitflags, cfg-if, foreign-types
+and foreign-types-shared, libc, openssl-macros, proc-macro2, quote, syn,
+unicode-ident, cc, find-msvc-tools, shlex, pkg-config and vcpkg. The declarations
+offer MIT or Apache terms with additional Unicode-3.0 terms for unicode-ident.
+An offline Cargo metadata walk of these ARM64 source trees found no matches for
+the [JS/TS and Node filename rules](../tools/check_rust_dependencies.py).
+This covers only the existing graph. The proposed pair raises the sys version
+floor. Its exact resolution, source archives, build tooling, feature union and
+native inputs still need review. Reject prohibited JS/TS anywhere, unsupported
+licenses, unverified build inputs or any need to relax the ordinary graph.
+
+## Identity before text
+
+Provisioning is outside this proposal. A future opt-in profile must bind one
+fixed numeric address and port, TLS DNS name, private CA, service accounts,
+reserved nicks, board labels, roles and exact channel. No DNS work in the loop
+or member-supplied destination. Load trust from a root-controlled path before
+polling. Read each board's separate service secret from an owner-only 0600
+regular file under a protected directory. Reject unsafe ownership, links,
+extra fields and excessive lengths. Keep it out of [service.toml](../docs/service-lifecycle.md),
+arguments, environment, terminal frontend, board exports, diagnostics and
+status screens. Clear temporary secret and encoded buffers after use. Rotation
+requires a new connection and binding. An unavailable profile leaves chat local.
+
+1. Use a fresh [TLS context](https://docs.rs/openssl/latest/openssl/ssl/struct.SslContextBuilder.html)
+   with a private-only trust store, peer verification and TLS 1.3. Set SNI and
+   independently verify the [configured DNS identity](https://docs.rs/openssl/latest/openssl/x509/verify/struct.X509VerifyParamRef.html),
+   chain and validity. Disable early data and session reuse. No plaintext,
+   STARTTLS, default root fallback or SASL before verification.
+2. Require complete CAP LS 302 and ACK for [SASL](https://ircv3.net/specs/extensions/sasl-3.2),
+   [account-tag](https://ircv3.net/specs/extensions/account-tag) and
+   [extended-join](https://ircv3.net/specs/extensions/extended-join).
+   Require PLAIN over verified TLS, answer the challenge only once and keep the encoded response
+   below the [400-byte chunk boundary](https://ircv3.net/specs/extensions/sasl-3.1).
+   Require 900 with the exact account, then 903, CAP END, 001 with the expected
+   nick, ASCII casemapping and registration completion. Refuse downgrades.
+3. Check the [invitation, modes and roster](../crates/faction-core/tests/verified_irc/journey.rs).
+   Require the exact `+Cinst` mode set and only the two configured board clients
+   before exchanging data. Require a single unescaped server `account` tag,
+   matching nick and exact target on every protocol `PRIVMSG`, including
+   controls. Reject duplicates, client tags posing as identity, nick changes,
+   unexpected participants, lost capabilities and ambiguous state.
+
+## One conversation across two processes
+
+Keep a **local endpoint** per board. Only the trusted transport can submit a
+verified peer frame. Only the local endpoint can authorize a new outbound
+line or admit a received line to the terminal. Never send a Board, member
+record, local ID, lease, preview, join token or permission list.
+
+1. After both sysops authorize the pairing, Blackout offers the subscription with a fresh 128-bit challenge.
+   Vault accepts that exact offer with its own fresh 128-bit challenge.
+   Pair both values in owner-first order and bind them to the current socket,
+   channel and accounts. Each endpoint must see its own outstanding challenge.
+   Allow one local join per side for this pair. Retire it when either leaves. Never resume it after restart.
+2. On each side, keep the [full preview and exact JOIN](invited-live-chat.md#terminal-consent-fixture).
+   Check local board, current lease, approved member epoch, eligibility,
+   ban and binding at preview and confirmation. Send a bodyless READY for the
+   pair after confirmation. Both must be ready before sending text. This reveals readiness to the
+   operators without sending a roster. A private local `/join` cannot do this.
+3. Blackout rechecks that authority and participation at deliberate submit
+   and before starting the write. Derive `raven` from its local session.
+   Send one `PRIVMSG #shared :F1 TEXT <owner> <subscriber> O 1 raven <body>`.
+   The challenge fields are 32 lowercase hex digits each. Use canonical
+   positive u64 sequences per direction. Refuse commands, file references,
+   invalid handles, empty text, controls and invalid UTF-8.
+4. Vault maps the checked `blackbbs` account to Blackout. Check both challenges,
+   direction, next sequence, canonical 3–24 byte handle and text locally.
+   Recheck Vault's own active join and binding on receipt and immediately
+   before display, including after a plain poll. Bind the peer's first valid
+   handle to this pair and refuse substitutions. Render inert
+   `raven@blackout: …`. A reply uses `S`, Vault's own sequence and an origin
+   derived from `vaultbbs`. There is no lookup of Blackout's outgoing counter.
+5. Reject reflection, stale or duplicate input without advancing. End the
+   exchange on a gap, exhaustion or uncertain ordering. A write confirms
+   neither receipt nor display. Never retry an uncertain line or relay it.
+
+Keep the [private service settings](verified-irc.md#reading-the-origin), including
+mandatory authentication, no history and no multiclient sessions.
+The IRC service can read, retain or misattribute traffic. Each peer sysop
+can misrepresent their own members or consent. TLS authenticates the service
+and the service identifies boards. There are no member signatures or
+end-to-end secrecy. Remote withdrawal takes effect when observed. Already
+transmitted bytes cannot be recalled.
+
+## Hard stops for a prototype
+
+These are ceilings to test, not measured headroom.
+
+| Resource | Proposed limit and failure action |
+| --- | --- |
+| Process | One nonblocking close-on-exec socket, one channel, one participant per side. No listener, helper, resolver thread or new credential permit. Remain within the existing 64 descriptors, eight sessions, 5,000 ms admission, two credential permits and two kernel slots. Disable the link if headroom is unavailable. |
+| Scheduling | Charge at most one of the existing 16 units per 10 ms poll sweep. Advance one TLS operation with at most 4 KiB of underlying I/O or process one parsed frame per turn. Bound the underlying I/O adapter too. Yield for local traffic and check pending decrypted bytes without spinning. |
+| Input | One 8,703-byte CRLF frame including at most [8,191 bytes of tags](https://ircv3.net/specs/extensions/message-tags). At most 15 parameters, 32 tags, 128 capabilities and 200 registration frames. Reject overflow before allocation. |
+| Live line | Reserve 128 bytes for service tags and prefix. Reject larger origins on receive. Command, envelope, UTF-8 body and CRLF must fit the remaining 384 bytes. The example prefix through the space after `raven` costs 101 bytes, leaving 281. Recompute per line and reject excess without splitting or truncation. |
+| Queues | One pending write of at most 512 bytes and one checked incoming line. Expire an unpolled line after 30 s and detach. No spool, backlog or history. Preserve the service's 1,152-byte terminal input and 32,768-byte encoded output bounds. On saturation drop the exchange, never local input. |
+| Rate | One text per second per direction without bursts. Refuse early local submits. After registration allow at most 16 control frames per rolling second per direction. End on inbound excess. |
+| Time | Absolute monotonic limits of 5 s for TCP plus TLS, 8 s for registration, 5 s for an incomplete frame or pending write, 15 s for pairing and 120 s for consent. Probe after 30 s idle, require a matching PONG within 8 s. Partial progress does not restart deadlines. |
+
+Follow [OpenSSL readiness](https://docs.openssl.org/3.0/man3/SSL_get_error/)
+in either direction. Preserve the [same pending write](https://docs.openssl.org/3.0/man3/SSL_write/)
+across retries. Close on invalidation during a partial write. Socket bounds
+alone leave TLS allocations, certificate processing, CPU time and native
+blocking unproved. Reject integration until measured under the service limits.
+
+On leave, kick, ban, revoked approval or eligibility, peer withdrawal,
+link failure, binding change or timeout,
+invalidate first. Discard queued shared data, notify the peer if immediately
+possible and close. Keep bans until explicitly lifted. No automatic reconnect. Limit explicit retries to one per 30 seconds.
+Require a fresh invitation, exchange and both confirmations. Preserve the
+local editor and require explicit `/local` before composing there. Plain polling
+and ANSI redraw remain separate. Never forward drafts, histories, Who, mail,
+files or presence. Shutdown skips reconnect and network drain, retaining the
+existing five-second terminal output deadline.
+
+The [isolated profile](../docs/experimental-isolation.md) blocks IP for both
+application users and their group. Leave it unchanged and keep that profile
+local-only. For the ordinary owner, [#481](https://github.com/gonz0w/faction-bbs/issues/481)
+must prove independent consent and [#482](https://github.com/gonz0w/faction-bbs/issues/482)
+must qualify the TLS inputs and I/O limits. Both precede a separately reviewed
+service integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).

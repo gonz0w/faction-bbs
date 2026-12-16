@@ -5,7 +5,10 @@ directions through one private, owner-operated Ergo service on macOS ARM64
 loopback. This answers [#471](https://github.com/gonz0w/faction-bbs/issues/471).
 Unlike the [two-server experiment](invited-irc.md), neither receiver consulted
 a sender's pending event or database. The [local chat product](../docs/local-chat.md)
-has no new command, connection, package requirement or listener.
+has no new command, connection, package requirement or listener. The subsequent
+[IRC transport qualification](irc-transport.md) considers one outbound Rust client
+per board for isolated tests. Adoption depends on proving independent consent
+checks and bounded TLS operations in the board process.
 
 ## Reading the origin
 
