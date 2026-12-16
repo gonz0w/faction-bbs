@@ -40,8 +40,13 @@ pub struct Offer {
 pub struct Preview {
     join: Join,
     plain: String,
+    channel: String,
 }
 impl Preview {
+    /// The exact configured ASCII channel shown by this preview.
+    pub fn channel(&self) -> &str {
+        &self.channel
+    }
     /// Plain terminals must show this scope and operator visibility before consent.
     pub fn plain(&self) -> &str {
         &self.plain
@@ -381,6 +386,7 @@ impl SharedChat {
         self.local_member(side, board, lease)?;
         Ok(Preview {
             plain: self.active()?.scope(),
+            channel: self.active()?.channel.clone(),
             join: Join {
                 instance: self.instance,
                 binding: self.generation,
@@ -443,6 +449,10 @@ impl SharedChat {
             return Err(Error::Denied);
         }
         Ok(member)
+    }
+    /// Check current participation without sending, receiving or changing local channels.
+    pub fn validate(&mut self, board: &mut Board, lease: &ChatLease, join: &Join) -> Result<()> {
+        self.joined(board, lease, join).map(|_| ())
     }
     /// Call explicitly on shared chat exit; this does not alter local channels.
     pub fn leave(&mut self, board: &mut Board, lease: &ChatLease, join: &Join) -> Result<()> {

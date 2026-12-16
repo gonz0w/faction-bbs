@@ -138,7 +138,10 @@ The protocols have separate jobs:
 - **IRC/IRCv3:** Plain and ANSI chat stay local. Even when two boards have
   a `#shared` channel, `/join #shared` only joins the local one. The Rust
   [session consent API](dev-docs/invited-live-chat.md#session-consent-api)
-  models a separate invited conversation in memory.
+  models a separate invited conversation in memory. A test-only
+  [terminal consent fixture](dev-docs/invited-live-chat.md#terminal-consent-fixture)
+  exercises an explicit shared-chat preview and confirmation in plain and ANSI
+  terminals. Deployed sessions still have local chat only.
   [Two linked ngIRCd servers](dev-docs/invited-irc.md) and
   [two board processes on one private Ergo service](dev-docs/verified-irc.md)
   demonstrated live exchange in tests. Member sessions require no IRC service.

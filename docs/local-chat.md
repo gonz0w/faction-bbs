@@ -82,8 +82,24 @@ are visiting. A private chat grant has no effect on message-board rooms.
 ## Shared chat experiments
 
 The [session consent API](../dev-docs/invited-live-chat.md#session-consent-api)
-models an invitation between two boards in memory. It adds no shared destination
-to the terminal. Both plain and ANSI chat work without an IRC service.
+models an invitation between two boards in memory. The test-only
+[terminal consent fixture](../dev-docs/invited-live-chat.md#terminal-consent-fixture)
+injects an adapter into two synthetic terminal sessions. It does not add a shared
+destination to deployed chat. Runtime transport is separate work (#479). Both
+plain and ANSI local chat work without an IRC service.
+
+In the fixture, `/shared` previews the owner board, invited board, channel and
+visibility to both operators. Type exactly `JOIN` to consent for that session.
+Enter or any other answer does not join. The shared prompt identifies the scope,
+and speakers are qualified by home board. A matching local `/join` remains local.
+Local drafts stay separate. Failed shared input is never sent to a local channel.
+`/part` detaches from shared chat, `/local` restores local chat, and `/quit`
+closes chat. Plain terminals read with `/poll` or a blank line. ANSI displays
+new messages live. A shared exit, disconnect, revoked or lost eligibility, or
+stale confirmation requires a fresh preview and confirmation before rejoining.
+Shared chat does not export local content or provide shared history, private mail,
+file links or presence. Both operators can see shared text.
+
 The [two-server IRC experiment](../dev-docs/invited-irc.md)
 runs only in a test harness, with both boards in one process. A separate
 [verified IRC fixture](../dev-docs/verified-irc.md) uses independent board

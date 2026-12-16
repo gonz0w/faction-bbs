@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod directory;
 pub mod notifications;
+pub mod shared_chat;
 pub mod social;
 pub mod who;
 use faction_core::{
