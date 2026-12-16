@@ -75,14 +75,16 @@ already-authorized output may finish. When an action is denied, the console clea
 its selected channel/draft and requires an explicit join before sending again.
 It never redirects a private draft to `#lobby`.
 
-Every channel is local. No shared-channel toggle, network subscription or outbound
-adapter exists. Private chat grants do not add private-room ACLs to the message
-boards.
+Every channel you can join from the terminal is local. If two sysops both name
+a channel `#shared`, `/join #shared` keeps your messages on the board you
+are visiting. A private chat grant has no effect on message-board rooms.
 
-In the [invited live chat design](../dev-docs/invited-live-chat.md), a shared
-conversation has its own destination. Even if two sysops both name a local
-channel `#shared`, joining it keeps your messages on that board. Both plain
-and ANSI chat work without an IRC service. The [two-server IRC experiment](../dev-docs/invited-irc.md)
+## Shared chat experiments
+
+The [session consent API](../dev-docs/invited-live-chat.md#session-consent-api)
+models an invitation between two boards in memory. It adds no shared destination
+to the terminal. Both plain and ANSI chat work without an IRC service.
+The [two-server IRC experiment](../dev-docs/invited-irc.md)
 runs only in a test harness, with both boards in one process. A separate
 [verified IRC fixture](../dev-docs/verified-irc.md) uses independent board
 processes and one private owner-operated Ergo IRCv3 service for one synthetic
