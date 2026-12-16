@@ -130,6 +130,48 @@ exercise this boundary with two temporary boards.
 cargo test --locked --release -p faction-core --test shared_chat
 ```
 
+## Terminal consent fixture
+
+Only the [test adapter](../crates/faction-cli/tests/shared_chat_terminal.rs)
+connects the [prompt](../crates/faction-pages/src/shared_chat.rs) to two
+terminals. The console and service still accept local chat commands only.
+This fixture uses one process and two temporary SQLite boards. It opens
+no network connection and does not establish peer identity over IRC.
+
+1. Both members start at `chat[#shared]> ` in separate private channels.
+   Typing `/join #shared` keeps that destination local.
+2. Type `/shared` to see the full scope above. Only a separate, exact `JOIN`
+   at `Join shared?> ` confirms it. All other answers decline. A replaced
+   invitation invalidates a pending answer.
+3. The full scope appears again on entry. At `shared[#shared]> `, each line
+   goes only to the shared adapter. A handoff does not prove receipt.
+   The recipient sees a checked origin such as `raven@vault`. Plain mode
+   holds one test event for `/poll` or an empty line. ANSI mode displays
+   incoming text immediately and redraws the bounded editor.
+4. Use `/part` to stop sharing. At `chat[choose]> `, only `/local` restores
+   local input. Use `/shared` for a fresh preview or `/quit` to close chat.
+   Loss of authority on use also stops shared input. The adapter clears
+   shared participation on exit even when the social visit continues.
+
+The [PTY driver](../tools/smoke_shared_chat.py) supplies fixture controls
+on a separate pipe. One control requests a preview while the ANSI local
+editor contains an unsent draft. It is a test action, not a member hotkey.
+The ANSI test uses the 40–240 column and 18–100 row limits, checks the
+minimum width and closes chat on an undersized display. A continuous
+observer on each board checks its own private history across the revisit.
+
+Run the command tests and build the ignored fixture locally.
+
+```sh
+cargo test --locked --release -p faction-pages --test shared_chat
+cargo test --locked --release -p faction-cli --test shared_chat_terminal
+```
+
+Then pass the executable path from Cargo's `Running tests/shared_chat_terminal.rs`
+line to `python3 -B tools/smoke_shared_chat.py` as its sole argument.
+The driver runs the ignored test once per mode, checks for private markers
+and removes the disposable boards. It prints no transcript.
+
 ## What the experiment can establish
 
 The [earlier in-process model](../crates/faction-core/tests/invited_chat.rs)
