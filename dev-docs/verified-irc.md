@@ -1,0 +1,131 @@
+# Verified IRC between two board processes
+
+On December 16, 2026, two separate Rust processes exchanged live text in both
+directions through one private, owner-operated Ergo service on macOS ARM64
+loopback. This answers [#471](https://github.com/gonz0w/faction-bbs/issues/471).
+Unlike the [two-server experiment](invited-irc.md), neither receiver consulted
+a sender's pending event or database. The [local chat product](../docs/local-chat.md)
+has no new command, connection, package requirement or listener.
+
+## Reading the origin
+
+Both members chose `same`. Each board approved only its own member. The fixture
+checked the complete plain text that each receiver would display.
+
+```text
+[IRC #shared] same@blackout: live owner
+[IRC #shared] same@vault: live subscriber
+```
+
+The service authenticates **boards**. The sender derives the handle from its
+approved local session. The receiver assigns the home from a fixed service
+account mapping. The IRC operator can see, record or misattribute messages,
+and each board vouches for its own member. TLS protects the connection to the
+service. Members have no end-to-end confidentiality or signatures here.
+Neither nickname nor channel status confers any Faction role.
+
+The [runner](../tools/check_verified_irc.py) generates a temporary certificate,
+two independent account passwords and an additional random server password.
+The latter gates account creation during a separate setup run. The runner
+stops that instance and starts the same database with SASL required even on
+loopback. Registration, PASS login, multiclient, always-on, history, relay,
+operators, web gateways and the HTTP API are disabled. The single TCP listener
+is checked before use. The TLS helper for each board trusts only the generated
+certificate, verifies `ergo.test` and requires TLS 1.2 or higher.
+
+The [Rust client](../crates/faction-core/tests/verified_irc/transport.rs)
+requires [SASL](https://ircv3.net/specs/extensions/sasl-3.2),
+[account-tag](https://ircv3.net/specs/extensions/account-tag) and
+[extended-join](https://ircv3.net/specs/extensions/extended-join). It sends
+PLAIN only after TLS verification. Ergo can use placeholders for the
+pre-registration target and mask in 900. The account must still match exactly,
+903 must confirm success and 001 must assign the exact nick. The profile
+requires ASCII case mapping. Strict reservation and exact comparisons reject
+aliases. Ergo's force-nick-equals-account switch requires multiclient, so this
+fixture leaves both off. See the [configuration checks][config].
+
+## What was exercised
+
+- The [journey](../crates/faction-core/tests/verified_irc/journey.rs) uses two
+  private temporary Board databases. Six empty-file barriers coordinate phases
+  only. Both processes run under the same test user. This demonstrates separate
+  state and data flow. OS sandboxing and separate machines remain untested.
+- An incorrect TLS hostname and one incorrect synthetic SASL proof failed.
+  Blackout (`blackbbs`) created the secret, invite-only channel with external
+  messages disabled. Vault (`vaultbbs`) could not join before invitation.
+  The clients checked exact rosters and authenticated JOINs.
+- Only authenticated `PRIVMSG #shared` carries an OFFER, matching ACCEPT or
+  live line. Each deliberate exchange starts with a new 128-bit random value.
+  A line contains `F471 <generation> <direction> <sequence> <handle> <text>`.
+  Origin requires an exact server account tag **and** corresponding nick.
+  The [policy](../crates/faction-core/tests/verified_irc/policy.rs) checks
+  fresh consent, current local approval, the next sequence and one live line
+  per second per direction within an exchange. A gap stops that exchange.
+  The cap is 32 generations per node and 512 bytes per live frame including
+  CRLF and a 128-byte allowance for service tags and prefix.
+- Blackout verified the ban list, kicked Vault and observed a denied rejoin
+  while the channel was still invite-only. Removing the ban, inviting again
+  and accepting a new generation allowed new text. The test does not attribute
+  the denial solely to the ban. Dropping Vault's socket produced QUIT.
+  Both boards kept working locally. Reconnection alone left the roster at
+  one. Fresh invitation and consent restored live traffic. PART, withdrawal
+  and local revocation ended access. There is no spool or backfill path.
+- Each board repeatedly sent and read unique markers in its own private
+  `#private` and local `#shared` (private on Blackout). Local rows contained
+  only local markers. The TLS helper restricts outbound chat to the exact
+  synthetic exchange format and bodies. No local transcript, Who data, file
+  or mail service, drafts or member keys enter this exchange. Independent
+  offline cases cover forged accounts, case collisions, unknown participants,
+  replay, reflection, gaps, control characters, file links and rate limits.
+- The runner caps board execution at 90 seconds. Both test processes exited,
+  the listener closed and temporary state was removed. The separate
+  [chat PTYs](../tools/smoke_local_chat.py) passed ANSI and plain local
+  operation including private grants, drafts, revocation and cleanup.
+
+## Fixture qualification and reproduction
+
+Use [Ergo v2.19.1][release] at commit
+`63c743a70644f0f19109508ade8580bf37f7d23d`. The observed source archive
+SHA-256 was `b1514aad4f59e45860881a47b3becf828c49bd5954463d1a6e13390faa5b8350`.
+The runner pins the upstream [default configuration][default] separately.
+Ergo is [MIT licensed][license]. The two selected builds used 25 vendored
+modules in addition to Ergo. The license and notice inspection included MIT,
+BSD, ISC, Apache-2.0 and the libyaml notice. No daemon or vendor code is
+distributed here. The inspected source archive contained no JavaScript,
+TypeScript or Node manifests. Upstream [supports the latest stable
+release][security]. Requalify before any deployment or version change.
+
+From the reviewed source tree, use a private build directory and a local
+Go toolchain. The [module][mod] requires Go 1.26. Go 1.27.0 built both targets
+offline with the same vendored source. The NetBSD ARM64 result is a
+**cross-build only**. No NetBSD guest, SBC, real deployment or capacity test
+was used.
+
+```sh
+export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
+for os in darwin netbsd; do
+  GOOS="$os" GOARCH=arm64 go build -mod=vendor -tags '' -p 2 -trimpath \
+    -buildvcs=false -ldflags '-X main.version=v2.19.1' -o "$BUILD/ergo-$os" .
+done
+```
+
+From Faction, use a private temporary directory, Python 3, OpenSSL with
+`req -addext` and `lsof`. Set `ERGO_SOURCE` to the reviewed source directory,
+`BUILD` to the build directory and `TEST_BINARY` to the absolute executable
+reported by the no-run command. Ordinary tests never start IRC. Only the last
+command runs the isolated macOS fixture.
+
+```sh
+python3 -B -m unittest discover -s tools -p test_check_verified_irc.py
+cargo +1.96.0 test --locked --offline --release -p faction-core --test verified_irc
+cargo +1.96.0 test --locked --offline --release -p faction-core --test verified_irc --no-run
+python3 -B tools/check_verified_irc.py --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+```
+
+[release]: https://github.com/ergochat/ergo/releases/tag/v2.19.1
+[security]: https://github.com/ergochat/ergo/blob/v2.19.1/SECURITY.md
+[license]: https://github.com/ergochat/ergo/blob/v2.19.1/LICENSE
+[mod]: https://github.com/ergochat/ergo/blob/v2.19.1/go.mod
+[default]: https://github.com/ergochat/ergo/blob/v2.19.1/default.yaml
+[config]: https://github.com/ergochat/ergo/blob/v2.19.1/irc/config.go

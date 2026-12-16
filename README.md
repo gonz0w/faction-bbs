@@ -140,7 +140,11 @@ The protocols have separate jobs:
   A [test-only IRC experiment](dev-docs/invited-irc.md) exchanged messages in both
   directions between two independent board databases in one process, using two
   loopback ngIRCd 29 servers. It also checked disconnect, local privacy and rejoin.
-  Local channels are never bridged automatically by name.
+  A [second experiment](dev-docs/verified-irc.md) connected two separate board
+  processes to one private Ergo service. TLS verified the service. SASL and
+  account tags identified the sending board. Its operator vouches for the
+  handle, and the IRC operator can read the text. Neither experiment connects
+  member sessions or bridges local channels by name.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
   validation. A [loopback research fixture](dev-docs/invited-news.md) exchanged

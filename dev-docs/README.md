@@ -12,6 +12,7 @@ roadmap, local TODO journal or agent status log replaces GitHub.
 | [Architecture](architecture.md) | Current component and authority contracts, not work status. |
 | [Invited live chat](invited-live-chat.md) | Two-board consent, origin, isolation and failure rules in a test-only model. |
 | [Invited IRC experiment](invited-irc.md) | Two linked IRC servers, private channel checks and the limits of nick-based identity. |
+| [Verified IRC fixture](verified-irc.md) | Test-only separate board processes, verified service and authenticated board origins. |
 | [Invited discussion rooms](invited-news.md) | Two-process NNTP reader experiment, publication consent and replica limits. |
 | [Offline provider preparation](../docs/provider-preparation.md) | Member profile and card, and operator handoff. |
 | [Durable provider policy](provider-policy.md) | Optional persistence, authority and failure semantics. |
