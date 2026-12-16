@@ -83,7 +83,12 @@ In the [invited live chat design](../dev-docs/invited-live-chat.md), a shared
 conversation has its own destination. Even if two sysops both name a local
 channel `#shared`, joining it keeps your messages on that board. Both plain
 and ANSI chat work without an IRC service. The [two-server IRC experiment](../dev-docs/invited-irc.md)
-runs only in a test harness.
+runs only in a test harness, with both boards in one process. A separate
+[verified IRC fixture](../dev-docs/verified-irc.md) uses independent board
+processes and one private owner-operated Ergo IRCv3 service for one synthetic
+shared channel. TLS verifies the service. SASL and account tags identify the
+sending board. Members rely on that board for the handle, and the service
+operator can see the text. These experiments leave your local chat unchanged.
 
 ## History, leases and bounds
 
