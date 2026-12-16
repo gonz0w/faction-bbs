@@ -135,16 +135,13 @@ board still requires that sysop's approval.
 
 The protocols have separate jobs:
 
-- **IRC/IRCv3:** optional shared chat remains research. Plain and ANSI chat are
-  local. Members need no IRC service.
-  A [test-only IRC experiment](dev-docs/invited-irc.md) exchanged messages in both
-  directions between two independent board databases in one process, using two
-  loopback ngIRCd 29 servers. It also checked disconnect, local privacy and rejoin.
-  A [second experiment](dev-docs/verified-irc.md) connected two separate board
-  processes to one private Ergo service. TLS verified the service. SASL and
-  account tags identified the sending board. Its operator vouches for the
-  handle, and the IRC operator can read the text. Neither experiment connects
-  member sessions or bridges local channels by name.
+- **IRC/IRCv3:** Plain and ANSI chat stay local. Even when two boards have
+  a `#shared` channel, `/join #shared` only joins the local one. The Rust
+  [session consent API](dev-docs/invited-live-chat.md#session-consent-api)
+  models a separate invited conversation in memory.
+  [Two linked ngIRCd servers](dev-docs/invited-irc.md) and
+  [two board processes on one private Ergo service](dev-docs/verified-irc.md)
+  demonstrated live exchange in tests. Member sessions require no IRC service.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
   validation. A [loopback research fixture](dev-docs/invited-news.md) exchanged

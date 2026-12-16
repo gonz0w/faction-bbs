@@ -4,6 +4,8 @@
 compile_error!("The first local core supports Unix state ownership semantics only");
 mod catchup;
 mod chat;
+/// Explicit session consent for one in-memory invited destination; no runtime transport.
+pub mod shared_chat;
 pub use catchup::{
     CatchupConfig, CatchupItem, CatchupModule, CatchupPage, CatchupPrefs, CatchupTarget,
     CatchupWindow,

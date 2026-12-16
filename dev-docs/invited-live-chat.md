@@ -81,9 +81,58 @@ authorization paths.
   cannot be recalled. A disconnected peer cannot guarantee instantaneous
   knowledge of remote revocation. Keep local chat usable throughout.
 
+## Session consent API
+
+The [Rust core](../crates/faction-core/src/shared_chat.rs) keeps shared chat
+separate from local channels. `SharedChat::new()` starts disconnected.
+The in-memory adapter models one invited conversation and one active member
+on each board. It has no listener, persistent transcript or terminal command.
+
+1. The owner's current sysop calls `offer` with the two board instances, their
+   labels and the channel. The invited board's current sysop calls `accept`
+   with that exact offer. The adapter pins both identities, the labels and
+   the channel. Changing any of them requires a new adapter and fresh grants.
+2. Each sysop calls `set_eligibility` for their own member. Each side can keep
+   up to 256 member policies in memory. Local chat grants and joins confer
+   no shared access.
+3. Call `preview` for the member's current `ChatLease`. Show `Preview::plain()`
+   before requesting consent. For example, the preview for this pair reads
+   `Shared #shared | Owner blackout | Invited board vault | Text is visible to participants and both operators`.
+   Declining or dropping a preview sends nothing. Only an explicit choice to
+   join should call `confirm`. It consumes the preview, rechecks the lease
+   and returns an opaque `Join`. Another visit by the same member needs
+   its own confirmation.
+4. Keep the scope visible when composing. Pass only a deliberately submitted
+   body to `send`. Both sides must have joined. The adapter checks the local
+   lease and derives the handle from the member and the home from the binding.
+   `send` returns an opaque event for handoff. Only `display` on the other
+   side can turn it into a checked line for the current recipient. The caller
+   must keep that text inert and apply the terminal's normal rendering rules.
+5. Call `leave` on shared exit, including when leaving chat for the menu.
+   `Board::chat_leave_all` clears local channels and can keep a social lease
+   alive. It does not clear the separate shared join. A sysop can use `kick`
+   to clear an abandoned slot. A ban prevents fresh consent until lifted.
+
+Leaving, removal or observed loss of local approval invalidates the affected
+participation and its in-flight events. Withdrawal or link loss invalidates
+both joins. Recovery requires a fresh offer, acceptance and both members'
+consent. Reoffering the same destination on the same adapter preserves local
+grants and bans. Replacing the adapter drops all in-memory state.
+
+The board references at setup model trusted peer configuration. Sending and
+displaying each check only the local database. A sender cannot know about
+a remote revocation until the other side observes it. This is separate from
+the [verified IRC fixture](verified-irc.md). Neither provides network chat
+in a member session. The [consent tests](../crates/faction-core/tests/shared_chat.rs)
+exercise this boundary with two temporary boards.
+
+```sh
+cargo test --locked --release -p faction-core --test shared_chat
+```
+
 ## What the experiment can establish
 
-The [Rust integration test](../crates/faction-core/tests/invited_chat.rs)
+The [earlier in-process model](../crates/faction-core/tests/invited_chat.rs)
 uses two independent SQLite boards. It models one joined session per side
 and an in-process handoff. Its owner and subscriber are fixed test identities.
 They stand in for authenticated boards. Session references stay in the
@@ -122,7 +171,7 @@ The reference points are the [local chat contract](decisions/0010-bounded-local-
 reviewed on December 13, 2026. Local chat retains a bounded history. The
 separate shared model deliberately keeps none.
 
-The current result applies only to this single pair. The model does not
+The earlier model applies only to its single pair. It does not
 implement participant bans, multiple simultaneous members, independent
 operators or a terminal interface. Those are design requirements outside
 the model. It cannot establish real IRC interoperability, peer identity,
