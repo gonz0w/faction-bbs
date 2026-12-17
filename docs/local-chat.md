@@ -110,7 +110,11 @@ runs only in a test harness, with both boards in one process. A separate
 processes and one private owner-operated Ergo IRCv3 service for one synthetic
 shared channel. TLS verifies the service. SASL and account tags identify the
 sending board. Members rely on that board for the handle, and the service
-operator can see the text. These experiments leave your local chat unchanged.
+operator can see the text. A separate [independent endpoint proof](../dev-docs/irc-transport.md#independent-endpoint-proof)
+uses synthetic authenticated account assertions for one invited channel and one
+participant per side. It adds no network, service, TLS or deployed chat command,
+and does not integrate the terminal fixture. These experiments leave local chat
+unchanged.
 
 ## History, leases and bounds
 
