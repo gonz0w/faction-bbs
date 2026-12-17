@@ -181,10 +181,12 @@ The [isolated profile](../docs/experimental-isolation.md) blocks IP for both
 application users and their group. Leave it unchanged and keep that profile
 local-only. For the ordinary owner, [#481](https://github.com/gonz0w/faction-bbs/issues/481)
 now demonstrates independent consent with synthetic inputs. The
-[TLS qualification](irc-tls-qualification.md) identified all 17 registry
-packages but could not test I/O without an approved OpenSSL 3.5 LTS
-installation. The [I/O proof](https://github.com/gonz0w/faction-bbs/issues/485)
-must precede service integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).
+[original TLS review](irc-tls-qualification.md) found a host library
+mismatch. The [NetBSD TLS experiment](irc-tls-netbsd.md) subsequently
+passed with a private OpenSSL 3.5.10 build and in-memory streams.
+Socket scheduling, service integration and the
+[NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
+remain unproved. Deployed chat stays local.
 
 ## Independent endpoint proof
 
