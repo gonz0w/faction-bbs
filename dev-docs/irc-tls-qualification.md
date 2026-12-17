@@ -1,6 +1,10 @@
 # Can the board run a bounded IRC TLS stream?
 
-**No-go for integration, 17 December 2026.** The Rust source review for
+**Original host decision, 17 December 2026.** See the subsequent
+[NetBSD TLS experiment](irc-tls-netbsd.md) for the in-memory handshake
+and measurements with an isolated OpenSSL 3.5.10 build.
+
+**No-go for integration on the original host.** The Rust source review for
 [#482](https://github.com/gonz0w/faction-bbs/issues/482) identified a candidate
 graph. The approved host lacks the maintained system OpenSSL 3.5 LTS installation
 required by the [transport decision](irc-transport.md#candidate-and-evidence-limits).
