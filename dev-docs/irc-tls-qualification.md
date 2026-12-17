@@ -145,3 +145,73 @@ None of these I/O cases ran. There are no measurements of native memory,
 latency, helpers or descriptors against the [service ceilings](irc-transport.md#hard-stops-for-a-prototype).
 The review created no binary, socket, service or test credentials. It establishes
 no build, NetBSD runtime, capacity or deployment result.
+
+## NetBSD native input check
+
+On 17 December 2026 the disposable ARM64 guest used the July 30
+[NetBSD 11.0 base](https://www.netbsd.org/releases/formal-11/NetBSD-11.0.html).
+The header selected by `cc -E -dM`, the OpenSSL command and its default
+provider all reported 3.5.7. The [OpenSSL release notes](https://openssl-library.org/news/openssl-3.5-notes/)
+list three later security patch releases through 3.5.10. We could not verify
+equivalent backports in this image. We rejected this input before building
+the candidate. The command's version cannot establish what the Rust binding
+would load.
+
+| Guest input | SHA-256 |
+| --- | --- |
+| `/usr/include/openssl/opensslv.h` | `256985d6271826835673eb59dec8369dbbead0b5055864b8b7e69effac426e52` |
+| `/usr/lib/libssl.so.16.0` | `694db20338a7a0acaeda51f7533b68e3c56be2747f87851b879143e84bd5b509` |
+| `/lib/libcrypto.so.16.0` | `6a36ec1ea362d9c9138bcdf23e0e4c792a6d659676a72213bb01ca178567e85e` |
+
+The host repeated the archive, license and source checks above. NetBSD
+Cargo 1.96 reproduced the same locked 17-crate normal and build tree offline,
+including features. Only the workspace path differed. The first source
+transfer included unsupported macOS extended attributes. A portable archive
+without those attributes passed its transfer checksum and extracted cleanly.
+
+## Controlled I/O fixture
+
+The [standalone Rust fixture](../tools/irc_tls_probe/mod.rs) for
+[#487](https://github.com/gonz0w/faction-bbs/issues/487) accepts injected
+operation results, readiness and monotonic milliseconds. Run the
+[tests](../tools/irc_tls_probe/tests.rs) from the repository root with an
+empty private output directory named by `out` and Rust 1.96 on `PATH`.
+
+```sh
+rustc --edition=2024 -D warnings --test tools/irc_tls_probe/mod.rs -o "$out/turns"
+"$out/turns" --test-threads=1
+```
+
+The two byte queues each reserve 8,192 bytes. Their combined contents
+cannot exceed 8,192 bytes. The adapter allows up to 4,096 bytes of combined
+reads and writes per turn. The driver permits one pending application write
+of up to 512 bytes and calls the injected operation at most once per turn.
+The memory queues model a controlled peer. Their sizes say nothing about
+OpenSSL allocations.
+
+[Native qualification](https://github.com/gonz0w/faction-bbs/issues/485)
+still requires a verified, maintained 3.5 installation. The fixture cannot
+establish private trust, hostname verification, actual TLS readiness,
+certificate handling, native allocation peaks or event-loop latency.
+It does not connect to IRC or change either board's chat behavior.
+
+### Observations on the controlled fixture
+
+All 12 tests passed on the ARM64 macOS host and on NetBSD 11.0 ARM64.
+The disposable guest used two CPUs, 2 GiB to compile and 1 GiB to run.
+Its test binary linked libc, libpthread and libgcc_s. It did not link
+libssl or libcrypto. The tests checked the combined byte limit in both
+directions, including a 3,000-byte read followed by a 1,096-byte write.
+They rejected submission before simulated authentication. They also checked
+the original five-second deadlines, cancellation and invalidation after a
+partial write.
+
+A queued write must wait behind a read that needs write readiness. An idle
+read waiting on input can yield to a new write. A retry must keep the same
+pending bytes and address even when the driver moves. Regression tests
+caught failures in all three cases before the fixes.
+
+The [two-terminal check](../tools/smoke_shared_chat.py) passed on the host
+in plain and ANSI modes. The guest ran with inherited BBS startup disabled.
+Both guest phases stopped, the local admin forward closed and all nine
+saved asset hashes matched after shutdown.
