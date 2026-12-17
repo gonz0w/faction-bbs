@@ -3,7 +3,7 @@
 **Decision for [#479](https://github.com/gonz0w/faction-bbs/issues/479), December 16, 2026.**
 Proceed with isolated tests of one outbound Rust client per board, connected
 to the owner's private Ergo service. **Do not enable it in the board service.**
-Two pieces of evidence are missing. Each process must enforce consent without
+The original decision required two proofs. Each process must enforce consent without
 access to the other board, and TLS must make bounded progress without delaying
 local sessions. Ordinary ANSI and plain [chat](../docs/local-chat.md) stays local.
 
@@ -180,6 +180,41 @@ existing five-second terminal output deadline.
 The [isolated profile](../docs/experimental-isolation.md) blocks IP for both
 application users and their group. Leave it unchanged and keep that profile
 local-only. For the ordinary owner, [#481](https://github.com/gonz0w/faction-bbs/issues/481)
-must prove independent consent and [#482](https://github.com/gonz0w/faction-bbs/issues/482)
+now demonstrates independent consent with synthetic inputs and [#482](https://github.com/gonz0w/faction-bbs/issues/482)
 must qualify the TLS inputs and I/O limits. Both precede a separately reviewed
 service integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).
+
+## Independent endpoint proof
+
+The [local endpoint](../crates/faction-core/src/shared_chat/independent.rs)
+for [#481](https://github.com/gonz0w/faction-bbs/issues/481) implements the
+consent and ordering rules above. The [tests](../crates/faction-core/src/shared_chat/independent/tests.rs)
+supply synthetic service account, nick and channel assertions. Only the test
+module constructs these peer inputs. No IRC connection verifies them here.
+
+Each endpoint fixes its role, channel, board labels and peer account at setup.
+It uses the existing local lease and moderation checks with the opposite
+participant slot empty. Independent OFFER and ACCEPT challenges bind the pair.
+An exact `JOIN` consumes a current local preview and permits a bodyless READY.
+Both sides must be ready before text. A checked outbound event contains only
+the channel and [bounded F1 payload](../crates/faction-core/src/shared_chat/frame.rs).
+The caller must hand it off immediately. A future writer must recheck authority
+before any delayed write and disconnect on uncertain delivery.
+
+The receiver pins the first accepted handle for the pair, derives the home
+from its own mapping and tracks its own next sequence. One test even drops
+the sender and removes its temporary database before the receiver admits
+the line. Both private channels keep their original local history. The
+receiver rechecks its lease before releasing a held line. A gap, full
+receive slot or lost authority ends the exchange. Local policy and bans
+survive disconnect on the same endpoint. A replacement endpoint starts
+without grants. On local moderation or link loss the caller must also signal
+withdrawal or close the transport so the other board observes the change.
+
+Run the endpoint and [frame cases](../crates/faction-core/src/shared_chat/frame/tests.rs)
+with `cargo test --locked --release -p faction-core --lib shared_chat::`.
+They exercise state in one process. Deadlines are checked on use. The
+[terminal fixture](invited-live-chat.md#terminal-consent-fixture) still
+uses the earlier in-memory adapter and requires explicit local return.
+Service authentication, socket scheduling, idle expiry, delivery and
+integrated terminal rendering remain unproved for this endpoint.
