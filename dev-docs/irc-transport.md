@@ -180,9 +180,11 @@ existing five-second terminal output deadline.
 The [isolated profile](../docs/experimental-isolation.md) blocks IP for both
 application users and their group. Leave it unchanged and keep that profile
 local-only. For the ordinary owner, [#481](https://github.com/gonz0w/faction-bbs/issues/481)
-now demonstrates independent consent with synthetic inputs and [#482](https://github.com/gonz0w/faction-bbs/issues/482)
-must qualify the TLS inputs and I/O limits. Both precede a separately reviewed
-service integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).
+now demonstrates independent consent with synthetic inputs. The
+[TLS qualification](irc-tls-qualification.md) identified all 17 registry
+packages but could not test I/O without an approved OpenSSL 3.5 LTS
+installation. The [I/O proof](https://github.com/gonz0w/faction-bbs/issues/485)
+must precede service integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).
 
 ## Independent endpoint proof
 
