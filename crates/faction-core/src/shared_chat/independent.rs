@@ -46,6 +46,31 @@ impl Outbound {
     }
 }
 
+/// Identity of one queued write. It grants no authority and exposes no bytes.
+#[derive(PartialEq, Eq)]
+pub struct WriteKey {
+    instance: [u8; 16],
+    generation: u64,
+    sequence: u64,
+}
+impl std::fmt::Debug for WriteKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WriteKey { .. }")
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum WriteProgress {
+    Pending,
+    Complete,
+}
+
+struct PendingWrite {
+    key: WriteKey,
+    line: Vec<u8>,
+    offset: usize,
+    started: Instant,
+}
+
 struct Live {
     owner: String,
     subscriber: String,
@@ -58,6 +83,7 @@ struct Live {
     last_received: Option<Instant>,
     peer_handle: Option<String>,
     pending: Option<Line>,
+    write: Option<PendingWrite>,
 }
 impl Live {
     fn new(owner: &str, subscriber: &str) -> Self {
@@ -73,6 +99,7 @@ impl Live {
             last_received: None,
             peer_handle: None,
             pending: None,
+            write: None,
         }
     }
     fn expired(&self) -> bool {
@@ -81,6 +108,9 @@ impl Live {
                 && self
                     .last_received
                     .is_some_and(|t| t.elapsed() >= Duration::from_secs(30)))
+            || self.write.as_ref().is_some_and(|write| {
+                !self.ready || write.started.elapsed() >= Duration::from_secs(5)
+            })
     }
 }
 
@@ -269,12 +299,22 @@ impl LocalEndpoint {
         lease: &ChatLease,
         require_peer: bool,
     ) -> Result<String> {
-        self.live_mut()?;
         let Link::Paired(live) = &self.link else {
             return Err(Error::Denied);
         };
         let join = live.join.as_ref().ok_or(Error::Denied)?;
-        self.authority.token(board, lease, join)?;
+        if join.board != board.identity
+            || join.lease != lease.id
+            || lease.session.board != board.identity
+        {
+            return Err(Error::Denied);
+        }
+        // Only the actual caller can trigger retirement here. A stale
+        // binding or participation generation is a loss of authority.
+        if live.expired() {
+            self.disconnect();
+            return Err(Error::Denied);
+        }
         match self.authority.joined(board, lease, join) {
             Ok(member) if live.ready || !require_peer => Ok(member.handle),
             Ok(_) => Err(Error::Denied),
@@ -289,6 +329,9 @@ impl LocalEndpoint {
     pub fn send(&mut self, board: &mut Board, lease: &ChatLease, body: &str) -> Result<Outbound> {
         let handle = self.participant(board, lease, true)?;
         let live = self.live_mut()?;
+        if live.write.is_some() {
+            return Err(Error::Busy);
+        }
         let Some(sequence) = live.sent.checked_add(1) else {
             self.disconnect();
             return Err(Error::Invalid("shared sequence exhausted"));
@@ -309,6 +352,87 @@ impl LocalEndpoint {
         live.sent = sequence;
         live.last_sent = Some(Instant::now());
         Ok(frame)
+    }
+
+    /// Queue one deliberate text for a trusted nonblocking writer. No other
+    /// send can replace it. Retries keep the encoded bytes and original clock.
+    pub fn queue_write(
+        &mut self,
+        board: &mut Board,
+        lease: &ChatLease,
+        body: &str,
+    ) -> Result<WriteKey> {
+        let started = Instant::now();
+        let outbound = self.send(board, lease, body)?;
+        let sequence = self.live_mut()?.sent;
+        let key = WriteKey {
+            instance: self.authority.instance,
+            generation: self.authority.generation,
+            sequence,
+        };
+        self.live_mut()?.write = Some(PendingWrite {
+            key: WriteKey { ..key },
+            line: format!("PRIVMSG {} :{}\r\n", outbound.channel(), outbound.payload())
+                .into_bytes(),
+            offset: 0,
+            started,
+        });
+        // Board work is inside the original deadline too.
+        self.poll_write(board, lease, &key)?;
+        Ok(key)
+    }
+
+    /// Call every scheduler sweep, even without socket readiness. A key only
+    /// identifies pending state; each actual write must still use write_pending.
+    pub fn poll_write(
+        &mut self,
+        board: &mut Board,
+        lease: &ChatLease,
+        key: &WriteKey,
+    ) -> Result<()> {
+        let Link::Paired(live) = &self.link else {
+            return Err(Error::Denied);
+        };
+        if &live.write.as_ref().ok_or(Error::Denied)?.key != key {
+            return Err(Error::Denied);
+        }
+        self.participant(board, lease, true)?;
+        // Check expiry again after consulting SQLite, including on quiet sweeps.
+        self.live_mut()?;
+        Ok(())
+    }
+
+    /// Perform at most one trusted nonblocking write of the borrowed remaining
+    /// bytes. Count accepted plaintext only. WouldBlock preserves this exact
+    /// slice. Zero, excessive counts and other errors retire the exchange.
+    /// The adapter must verify live service/account/roster identity and close
+    /// the matching transport on retirement. Stale callbacks cannot retire it.
+    pub fn write_pending(
+        &mut self,
+        board: &mut Board,
+        lease: &ChatLease,
+        key: &WriteKey,
+        writer: impl FnOnce(&[u8]) -> std::io::Result<usize>,
+    ) -> Result<WriteProgress> {
+        self.poll_write(board, lease, key)?;
+        let pending = self.live_mut()?.write.as_mut().ok_or(Error::Denied)?;
+        let remaining = &pending.line[pending.offset..];
+        match writer(remaining) {
+            Ok(count) if count > 0 && count <= remaining.len() => {
+                pending.offset += count;
+                if pending.offset == pending.line.len() {
+                    self.live_mut()?.write = None;
+                    Ok(WriteProgress::Complete)
+                } else {
+                    Ok(WriteProgress::Pending)
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Ok(WriteProgress::Pending),
+            _ => {
+                self.disconnect();
+                Err(Error::Denied)
+            }
+        }
     }
 
     /// Admit at most one line. The receiver advances its own counter only.

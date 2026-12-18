@@ -146,8 +146,9 @@ The protocols have separate jobs:
   [two board processes on one private Ergo service](dev-docs/verified-irc.md)
   demonstrated live exchange in tests. A separate [independent endpoint proof](dev-docs/irc-transport.md#independent-endpoint-proof)
   uses synthetic authenticated account assertions for one invited channel and one
-  participant per side. It adds no network or deployed chat command. Member
-  sessions require no IRC service.
+  participant per side. Its [test writer](dev-docs/irc-transport.md#delayed-outbound-text)
+  checks that a delayed send stops if the member loses permission.
+  Member sessions require no IRC service.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
   validation. A [loopback research fixture](dev-docs/invited-news.md) exchanged

@@ -123,7 +123,7 @@ record, local ID, lease, preview, join token or permission list.
    pair after confirmation. Both must be ready before sending text. This reveals readiness to the
    operators without sending a roster. A private local `/join` cannot do this.
 3. Blackout rechecks that authority and participation at deliberate submit
-   and before starting the write. Derive `raven` from its local session.
+   and before each write attempt. Derive `raven` from its local session.
    Send one `PRIVMSG #shared :F1 TEXT <owner> <subscriber> O 1 raven <body>`.
    The challenge fields are 32 lowercase hex digits each. Use canonical
    positive u64 sequences per direction. Refuse commands, file references,
@@ -202,10 +202,39 @@ Each endpoint fixes its role, channel, board labels and peer account at setup.
 It uses the existing local lease and moderation checks with the opposite
 participant slot empty. Independent OFFER and ACCEPT challenges bind the pair.
 An exact `JOIN` consumes a current local preview and permits a bodyless READY.
-Both sides must be ready before text. A checked outbound event contains only
-the channel and [bounded F1 payload](../crates/faction-core/src/shared_chat/frame.rs).
-The caller must hand it off immediately. A future writer must recheck authority
-before any delayed write and disconnect on uncertain delivery.
+Both sides must be ready before text. Use `send` only for immediate
+handoff of the channel and [bounded F1 payload](../crates/faction-core/src/shared_chat/frame.rs).
+If the writer may need to wait, use the delayed path from the start.
+
+### Delayed outbound text
+
+1. Call `queue_write` with the text the member submitted to this shared
+   conversation. The endpoint reserves one sequence and one rate slot,
+   builds one bounded `PRIVMSG` line and returns an opaque `WriteKey`.
+   Neither another queued line nor an immediate send can bypass it.
+2. Call `poll_write` even when the socket is quiet. On readiness call
+   `write_pending` with the same key, board and lease. Each attempt checks
+   current approval, eligibility, ban, consent, pairing and binding again.
+   The key identifies one operation. A stale key or a different login cannot
+   advance the write or displace its sender.
+3. The trusted writer gets the remaining bytes for one nonblocking attempt.
+   Report only accepted plaintext bytes. A short write advances the offset.
+   `WouldBlock` retains the same slice for retry. Neither restarts the
+   five-second deadline. Completion means the writer accepted the line.
+   It says nothing about receipt or display.
+4. On authority loss, observed withdrawal, expiry or uncertain progress,
+   discard the pending line and end the exchange. Close the transport
+   without draining, replaying or redirecting text to local chat.
+   Bytes already sent cannot be recalled.
+
+The [endpoint tests](../crates/faction-core/src/shared_chat/independent/tests.rs)
+use a deterministic writer. The [socket experiment](irc-socket-netbsd.md)
+tested TLS separately. A real adapter must authenticate the service,
+verify the peer account, nick, channel and membership, and bind each write
+to the same connection. It must follow TLS retry requirements even when
+ciphertext moves without accepting more plaintext.
+
+### Incoming text and local history
 
 The receiver pins the first accepted handle for the pair, derives the home
 from its own mapping and tracks its own next sequence. One test even drops
