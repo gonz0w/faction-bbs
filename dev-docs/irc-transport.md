@@ -184,7 +184,9 @@ now demonstrates independent consent with synthetic inputs. The
 [original TLS review](irc-tls-qualification.md) found a host library
 mismatch. The [NetBSD TLS experiment](irc-tls-netbsd.md) subsequently
 passed with a private OpenSSL 3.5.10 build and in-memory streams.
-Socket scheduling, service integration and the
+The [NetBSD socket experiment](irc-socket-netbsd.md) kept two approved
+local chat sessions responsive on plain and ANSI terminals during a
+stalled handshake with a synthetic peer. Service integration and the
 [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
 remain unproved. Deployed chat stays local.
 
