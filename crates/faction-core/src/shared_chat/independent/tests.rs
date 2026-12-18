@@ -413,3 +413,313 @@ fn pending_display_requires_exact_session_and_survives_wrong_caller_only() {
     b.receive(owner(&a.send("new").unwrap())).unwrap();
     assert_eq!(b.poll().unwrap().body, "new");
 }
+
+#[test]
+fn revoked_then_reapproved_participant_ends_exchange() {
+    let (mut a, _) = connected();
+    a.board
+        .set_status(&a.root, "raven", Status::Pending)
+        .unwrap();
+    a.board
+        .set_status(&a.root, "raven", Status::Approved)
+        .unwrap();
+    assert!(a.send("stale approval").is_err());
+    assert!(
+        matches!(a.ep.link, Link::Off),
+        "lost authority must end exchange"
+    );
+}
+
+#[test]
+fn changed_binding_from_same_caller_retires_pair() {
+    let (mut a, _) = connected();
+    a.ep.authority.generation += 1;
+    assert!(a.send("stale binding").is_err());
+    assert!(matches!(a.ep.link, Link::Off));
+}
+
+impl Node {
+    fn queue(&mut self, body: &str) -> Result<WriteKey> {
+        self.ep.queue_write(&mut self.board, &self.lease, body)
+    }
+    fn attempt(
+        &mut self,
+        key: &WriteKey,
+        writer: impl FnOnce(&[u8]) -> std::io::Result<usize>,
+    ) -> Result<WriteProgress> {
+        self.ep
+            .write_pending(&mut self.board, &self.lease, key, writer)
+    }
+    fn age_write(&mut self) {
+        let Link::Paired(live) = &mut self.ep.link else {
+            panic!("paired")
+        };
+        live.write.as_mut().unwrap().started = Instant::now() - Duration::from_secs(5);
+    }
+}
+
+#[test]
+fn pending_write_keeps_bytes_sequence_and_single_rate_charge() {
+    let (mut a, mut b) = connected();
+    let key = a.queue("deliberate text").unwrap();
+    assert!(a.queue("replacement draft").is_err());
+    assert!(a.send("immediate overlap").is_err());
+    let live = a.ep.live_mut().unwrap();
+    let started = live.write.as_ref().unwrap().started;
+    let charged = live.last_sent;
+    let mut bytes = Vec::new();
+    assert_eq!(
+        a.attempt(&key, |remaining| {
+            bytes.extend_from_slice(&remaining[..7]);
+            Ok(7)
+        })
+        .unwrap(),
+        WriteProgress::Pending
+    );
+    let mut blocked = Vec::new();
+    assert_eq!(
+        a.attempt(&key, |remaining| {
+            blocked.extend_from_slice(remaining);
+            Err(std::io::ErrorKind::WouldBlock.into())
+        })
+        .unwrap(),
+        WriteProgress::Pending
+    );
+    let live = a.ep.live_mut().unwrap();
+    assert_eq!(live.write.as_ref().unwrap().started, started);
+    assert_eq!(live.last_sent, charged);
+    assert_eq!(live.sent, 1);
+    assert_eq!(
+        a.attempt(&key, |remaining| {
+            assert_eq!(remaining, blocked);
+            bytes.extend_from_slice(remaining);
+            Ok(remaining.len())
+        })
+        .unwrap(),
+        WriteProgress::Complete
+    );
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.starts_with("PRIVMSG #shared :"));
+    assert!(text.ends_with(" O 1 raven deliberate text\r\n"));
+    assert!(!text.contains("private only") && !text.contains("replacement draft"));
+    let payload = text
+        .strip_prefix("PRIVMSG #shared :")
+        .unwrap()
+        .strip_suffix("\r\n")
+        .unwrap();
+    b.receive(from("blackbbs", payload)).unwrap();
+    assert_eq!(b.poll().unwrap().sequence, 1);
+    assert!(
+        a.attempt(&key, |_| panic!("completed write replayed"))
+            .is_err()
+    );
+    assert!(a.send("rate charged once").is_err());
+    a.ep.live_mut().unwrap().last_sent = Some(Instant::now() - Duration::from_secs(2));
+    let second = a.queue("next").unwrap();
+    assert!(
+        a.attempt(&key, |_| panic!("earlier same-pair key"))
+            .is_err()
+    );
+    assert_eq!(
+        a.attempt(&second, |bytes| {
+            assert!(
+                std::str::from_utf8(bytes)
+                    .unwrap()
+                    .contains(" O 2 raven next")
+            );
+            Ok(bytes.len())
+        })
+        .unwrap(),
+        WriteProgress::Complete
+    );
+    a.private_only();
+    b.private_only();
+}
+
+#[test]
+fn wrong_write_caller_or_endpoint_cannot_hijack_or_evict() {
+    let (mut a, mut b) = connected();
+    let key = a.queue("held").unwrap();
+    let other = a.board.chat_open(&a.member).unwrap();
+    assert!(
+        a.ep.write_pending(&mut a.board, &other, &key, |_| panic!("wrong lease"))
+            .is_err()
+    );
+    assert!(
+        a.ep.write_pending(&mut b.board, &b.lease, &key, |_| panic!("wrong board"))
+            .is_err()
+    );
+    let bkey = b.queue("other endpoint").unwrap();
+    assert!(a.attempt(&bkey, |_| panic!("wrong endpoint")).is_err());
+    assert_eq!(
+        a.attempt(&key, |bytes| Ok(bytes.len())).unwrap(),
+        WriteProgress::Complete
+    );
+    assert_eq!(
+        b.attempt(&bkey, |bytes| Ok(bytes.len())).unwrap(),
+        WriteProgress::Complete
+    );
+}
+
+#[test]
+fn delayed_write_rechecks_authority_after_partial_progress() {
+    for cause in 0..9 {
+        let (mut a, mut b) = connected();
+        let key = a.queue("held").unwrap();
+        let mut attempts = 0;
+        a.attempt(&key, |_| {
+            attempts += 1;
+            Ok(1)
+        })
+        .unwrap();
+        match cause {
+            0 => a.board.chat_close(&a.lease).unwrap(),
+            1 => {
+                a.board
+                    .set_status(&a.root, "raven", Status::Pending)
+                    .unwrap();
+            }
+            2 => {
+                a.grant(false);
+                a.grant(true);
+            }
+            3 => {
+                a.ep.kick(&mut a.board, &a.root).unwrap();
+            }
+            4 => {
+                let notice = b.ep.leave(&mut b.board, &b.lease).unwrap();
+                a.ep.withdrawn(subscriber(&notice)).unwrap();
+            }
+            5 => a.ep.authority.generation += 1,
+            6 => {
+                a.ep.authority.ends[a.ep.side.index()].generation += 1;
+            }
+            7 => {
+                a.board
+                    .set_status(&a.root, "raven", Status::Pending)
+                    .unwrap();
+                a.board
+                    .set_status(&a.root, "raven", Status::Approved)
+                    .unwrap();
+            }
+            _ => a.ep.live_mut().unwrap().ready = false,
+        }
+        assert!(
+            a.attempt(&key, |_| {
+                attempts += 1;
+                Ok(1)
+            })
+            .is_err(),
+            "cause {cause}"
+        );
+        assert_eq!(attempts, 1);
+        assert!(matches!(a.ep.link, Link::Off), "cause {cause}");
+        assert!(a.send("no local fallback").is_err());
+        if ![0, 1, 7].contains(&cause) {
+            a.private_only();
+        } else {
+            assert!(a.board.chat_read(&a.lease, "#shared", 0).is_err());
+        }
+        b.private_only();
+    }
+}
+
+#[test]
+fn original_write_deadline_survives_progress_and_no_readiness() {
+    for partial in [false, true] {
+        let (mut a, _) = connected();
+        let key = a.queue("expired").unwrap();
+        if partial {
+            a.attempt(&key, |_| Ok(1)).unwrap();
+        }
+        a.age_write();
+        assert!(a.ep.poll_write(&mut a.board, &a.lease, &key).is_err());
+        assert!(matches!(a.ep.link, Link::Off));
+        assert!(a.attempt(&key, |_| panic!("expired write")).is_err());
+    }
+    let (mut a, _) = connected();
+    let key = a.queue("direct expiry").unwrap();
+    a.age_write();
+    assert!(a.attempt(&key, |_| panic!("expired write")).is_err());
+    assert!(matches!(a.ep.link, Link::Off));
+}
+
+#[test]
+fn uncertain_zero_and_excessive_progress_drop_without_replay() {
+    for result in [
+        Ok(0),
+        Ok(usize::MAX),
+        Err(std::io::ErrorKind::Interrupted),
+        Err(std::io::ErrorKind::BrokenPipe),
+    ] {
+        let (mut a, mut b) = connected();
+        let key = a.queue("old").unwrap();
+        assert!(a.attempt(&key, |_| result.map_err(Into::into)).is_err());
+        assert!(matches!(a.ep.link, Link::Off));
+        b.ep.disconnect();
+        pair(&mut a, &mut b);
+        join(&mut a, &mut b);
+        let fresh = a.queue("fresh").unwrap();
+        assert!(
+            a.attempt(&key, |_| panic!("stale readiness wrote new line"))
+                .is_err()
+        );
+        assert_eq!(
+            a.attempt(&fresh, |bytes| {
+                assert!(
+                    std::str::from_utf8(bytes)
+                        .unwrap()
+                        .ends_with(" O 1 raven fresh\r\n")
+                );
+                Ok(bytes.len())
+            })
+            .unwrap(),
+            WriteProgress::Complete
+        );
+    }
+}
+
+#[test]
+fn pending_write_invalid_input_does_not_consume_sequence_or_slot() {
+    let (mut a, _) = connected();
+    for body in ["", "/quit", "private\ntext", &"x".repeat(282)] {
+        assert!(a.queue(body).is_err());
+    }
+    let key = a.queue("valid").unwrap();
+    assert_eq!(
+        a.attempt(&key, |bytes| {
+            assert!(
+                std::str::from_utf8(bytes)
+                    .unwrap()
+                    .contains(" O 1 raven valid")
+            );
+            Ok(bytes.len())
+        })
+        .unwrap(),
+        WriteProgress::Complete
+    );
+}
+
+#[test]
+fn expired_write_ends_the_pair_before_releasing_a_held_incoming_line() {
+    let (mut a, mut b) = connected();
+    a.receive(subscriber(&b.send("held for display").unwrap()))
+        .unwrap();
+    let key = a.queue("outbound").unwrap();
+    a.age_write();
+    assert!(a.poll().is_err());
+    assert!(matches!(a.ep.link, Link::Off));
+    assert!(a.attempt(&key, |_| panic!("late output")).is_err());
+    a.private_only();
+}
+
+#[test]
+fn failed_current_lease_retires_the_exchange_once() {
+    let (mut a, _) = connected();
+    let key = a.queue("held").unwrap();
+    let generation = a.ep.authority.generation;
+    a.board.chat_close(&a.lease).unwrap();
+    assert!(a.attempt(&key, |_| panic!("closed lease")).is_err());
+    assert!(matches!(a.ep.link, Link::Off));
+    assert_eq!(a.ep.authority.generation, generation + 1);
+}
