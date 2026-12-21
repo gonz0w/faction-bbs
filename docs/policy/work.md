@@ -13,7 +13,7 @@ their existing scope. The owner changes required policy through the existing pro
 | Work authority | GitHub Issues own scope, acceptance, priority, dependencies, progress, approaches and continuation. No local execution plan, roadmap, TODO/status journal or second task system. |
 | Stack and support | Rust product, primary NetBSD; existing narrow C/FFI and Python stdlib/shell tooling boundaries remain. No JS/TS anywhere, including transitive/browser/tool/CI dependencies. |
 | License | BSD-3-Clause; preserve third-party terms and rights. |
-| Source control | Git; coherent issue-scoped branches/commits; PRs target main and close fully completed executable issues. No force push or branch deletion. |
+| Source control | Git; coherent issue-scoped branches/commits; PRs target main and close fully completed executable issues. Never force-update published history. Keep GitHub head auto-deletion on and [retire verified merged topics](../../dev-docs/workflow.md#clean-up-after-merge). Preserve active or uncertain work. |
 | Verification | Strict behavioral TDD; explicit source/link/policy/example validation for prose. Never fabricate execution or weaken assertions/limits to pass checks. |
 | Review and integration | Review the final change, resolve findings/conversations and pass current required checks against current main. Agents may merge accepted work under this workflow; a second maintainer's account approval is not mandated. |
 | Releases and operations | No supported release or established release process exists. Explicit owner authorization is required for tags/releases, deployment, public listeners, host/security changes or new external services. Adoption grants none of these. |

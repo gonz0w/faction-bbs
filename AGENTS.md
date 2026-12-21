@@ -60,8 +60,9 @@ use the workflow defaults. Recheck ownership and remaining acceptance on resumpt
 Finish an accepted batch before pulling optional work. At an attempt limit or
 repeated unexplained failure, preserve evidence and checkpoint/replan rather than
 renewing the attempt or broadening scope. Required checks and action authority
-remain binding. Preserve current branches/work and record any WIP transition;
-no historical exception, new executor, role or permission is activated here.
+remain binding. Preserve active and uncertain work. Record WIP transitions.
+After merge, [clean up verified topic branches](dev-docs/workflow.md#clean-up-after-merge).
+No historical exception, new executor, role or permission is activated here.
 
 Before substantial generated output, follow the pinned
 [artifact lifecycle](.agent-temper/docs/reference/artifact-lifecycle.md) and
