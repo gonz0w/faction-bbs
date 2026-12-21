@@ -53,13 +53,49 @@ research, decisions and immutable validation. Git history preserves retired plan
    closes the linked issues on default-branch merge. Verify that closure, remove
    stale progress labels, reconcile parent children and report outcomes/remaining
    issue numbers. A PR closed without merging leaves its issues open; return them
-   to ready/blocked/deferred with a reason. No force push or branch deletion.
+   to ready/blocked/deferred with a reason. For merged work, follow the
+   [branch cleanup procedure](#clean-up-after-merge).
 
 Newly discovered bugs or additional behavior get issues before unrelated work.
 Put sanitized reproduction, dependencies and tests in those issues, then either
 finish the current scope or explicitly record a block. A change needed to satisfy
 existing acceptance stays in its issue; do not manufacture a ticket per line edit.
 No permanent monitor/automation or new external agent service is required.
+
+## Clean up after merge
+
+The owner authorized this policy in [#494](https://github.com/gonz0w/faction-bbs/issues/494).
+Keep **Automatically delete head branches** enabled in GitHub's
+[Pull Requests settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
+Use a dedicated topic branch for each delivery. Before merging, check for
+other PRs using the branch, worktrees, newer commits or a reason to retain it.
+If the head needs to survive, pause before merging and resolve the hold.
+GitHub cannot see local worktrees or unpublished commits.
+
+1. Verify GitHub reports a merged PR from this repository into `main`.
+   Record the head branch, exact head commit and merge commit. Confirm the
+   merge commit is reachable from current `origin/main`. Squash merges can
+   leave the original commits outside `main`. A matching name, a closed PR
+   or a branch's age alone is insufficient.
+2. Check all worktrees and switch the finished checkout to clean, current
+   `main` before removing its local topic. Preserve default, protected,
+   release, backup and active branches. Keep either side of a mismatched
+   local and remote pair, branches used by open PRs, and anything uncertain.
+   Record exceptions in the owning issue.
+3. Verify automatic removal on GitHub. If a merged topic remains, check
+   protection and holds again. Delete only verified topic refs whose names
+   and current tips match the merged PR head. Apply the same check locally
+   even if GitHub has already removed its copy. Guard manual deletions with
+   the expected old commit. Stop on drift. Never force-update history,
+   bypass protection, remove a worktree or delete a tag.
+4. Prune stale `origin` tracking refs after confirming the fetch mapping
+   covers only remote branches and tag pruning is off. Verify the surviving
+   refs, worktrees and checkout. Record cleanup with the merge outcome.
+
+For a backlog of branches, use a scoped housekeeping issue. Before bulk
+deletion, preserve the ref inventory and a verified private recovery bundle
+covering the original tips. Have a separate reviewer check the selection
+and the holds. Recheck the live refs before applying the reviewed selection.
 
 ## Tests and honest exceptions
 
