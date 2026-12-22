@@ -39,6 +39,41 @@ The TLS endpoints and both operators can read shared text. There is no
 end-to-end encryption. The harness uses fixed roles and pinned test trust,
 without discovery, a real provider, a public listener or a full news server.
 
+## Local consent API
+
+The local core provides a transient publication boundary for one room and one
+configured peer per board instance. The sysop binds a peer label and nonzero
+16-byte public identity to the room. The indexed current post floor excludes
+earlier history. Removing and recreating an invitation creates a new generation.
+The same name does not restore earlier grants.
+
+An approved author previews the peer identity, operator visibility and retained
+copy warning, along with the decoded headers and exact body. Affirmative consent
+consumes that preview. The API checks the author, the sysop's current approval
+and session epoch, the invitation and the projected content before consent and
+again before it returns bytes on each attempt. Withdrawal stops retries.
+A sysop hold prevents publication until the invitation is removed. Removing the
+invitation or reopening the board clears transient authority. Existing remote
+copies can remain after withdrawal, removal or interruption.
+
+If the author declines or leaves before confirmation, discard the preview.
+Dropping it grants nothing. End an interrupted visit by discarding its consent
+handle. The core has no background delivery. A dropped handle cannot be
+recovered. Withdraw the grant or wait for expiry before granting it again.
+
+Each instance allows at most 16 grants and 16 holds. At the hold limit, remove
+the invitation to stop all sharing. A preview and its grant expire five minutes
+after preview creation. A wire article is limited to 4096 bytes.
+It uses `faction.invited`, a random per-preview Message-ID and author alias at
+`origin.invalid`. Exact retries retain the same article identity. The API
+rejects file markers in decoded text, replies with unresolved references and
+generated `Message #ID` subjects that disclose local post numbers.
+
+The [core API](../crates/faction-core/src/article_consent.rs) does not serve a reader or send an article. A future service must bind
+authenticated peer credentials to the invitation generation and recheck
+authority when serving and during delayed writes. It must stop if that authority
+is lost. It needs its own recovery and retention design before durable service.
+
 ## Boundaries for sharing
 
 The [model](../crates/faction-core/tests/invited_news/model.rs) and offline

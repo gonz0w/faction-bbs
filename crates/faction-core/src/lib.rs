@@ -36,6 +36,7 @@ mod polls;
 pub use polls::{Poll, PollConfig, PollDraft, PollResults, PollState};
 mod member_pages;
 pub use gatherings::{Gathering, GatheringConfig, GatheringDraft, GatheringPlace};
+pub mod article_consent;
 pub mod operator;
 mod post_metadata;
 mod room_article;
@@ -187,6 +188,7 @@ impl fmt::Debug for Session {
     }
 }
 pub struct Board {
+    invitation: Option<article_consent::Subscription>,
     db: Connection,
     identity: [u8; 32],
     credential_directory: std::path::PathBuf,
@@ -613,6 +615,7 @@ impl Board {
                 r.get(0)
             })?;
         Ok(Self {
+            invitation: None,
             db,
             identity: identity.try_into().map_err(|_| Error::UnsupportedSchema)?,
             credential_directory: fs::canonicalize(directory)?,
