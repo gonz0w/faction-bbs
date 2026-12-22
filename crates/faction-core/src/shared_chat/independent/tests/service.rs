@@ -188,3 +188,20 @@ fn run() {
     n.private_only();
     barrier(6).unwrap();
 }
+
+// Characterize the #500 no-go independently of the live daemon. The generic
+// parser retains the account and nick in both cases, but those are not enough
+// to admit the unmodified frame at the stricter F1 boundary.
+#[test]
+fn ergo_non_ident_prefix_stops_at_the_f1_boundary() {
+    let n = Node::new(Side::Subscriber);
+    for user in ["user", "~user"] {
+        let raw = format!(
+            "@account=blackbbs :blackbbs!{user}@host PRIVMSG #shared :F1 OFFER 0123456789abcdef0123456789abcdef\r\n"
+        );
+        let message = transport::Message::parse(raw.as_bytes()).unwrap();
+        assert_eq!(message.account.as_deref(), Some(OWNER));
+        assert_eq!(message.nick.as_deref(), Some(OWNER));
+        assert_eq!(service_frame(&n, raw.as_bytes()).is_ok(), user == "user");
+    }
+}

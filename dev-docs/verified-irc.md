@@ -132,3 +132,52 @@ python3 -B tools/check_verified_irc.py --daemon "$BUILD/ergo-darwin" \
 [mod]: https://github.com/ergochat/ergo/blob/v2.19.1/go.mod
 [default]: https://github.com/ergochat/ergo/blob/v2.19.1/default.yaml
 [config]: https://github.com/ergochat/ergo/blob/v2.19.1/irc/config.go
+
+## Independent F1 trial
+
+The separate [#500 trial](https://github.com/gonz0w/faction-bbs/issues/500)
+tested the independent F1 consent endpoint against the private Ergo service.
+The F471 exchange described above remains a separate observation and does not
+establish F1 interoperability.
+
+The opt-in macOS ARM64 trial at revision
+`346d0ae201cf6f5dd32bdfe32198d50c2b4ab26b` used Rust 1.96.0, Python
+3.14.7 and the retained Ergo daemon. Incorrect TLS hostname and synthetic SASL
+proof were rejected. Both board processes reached barrier 3 after registration,
+channel mode and exact roster checks. Phase 4 then failed with the
+`service.rs:69` tilde-prefix diagnostic. The second diagnostic may reflect
+peer departure. Ergo can emit `nick!~user@host`, while the checked incoming
+boundary rejects that form. The pinned Ergo
+[SetNames implementation](https://github.com/ergochat/ergo/blob/63c743a70644f0f19109508ade8580bf37f7d23d/irc/client.go#L1048-L1067)
+prepends the tilde for users without Ident.
+
+The result is a **no-go** for this live F1 fixture. Live acceptance, READY,
+TEXT and withdrawal were not demonstrated. The trial did not rewrite the
+server prefix or relax the trust check. The failure path stopped and checked
+the listener, reaped the children and removed temporary state. A separate
+process lookup found no matching child or daemon. The extracted public default
+configuration remained in the dedicated trial parent.
+
+The [offline comparison](../crates/faction-core/src/shared_chat/independent/tests/service.rs)
+varies only the leading tilde. The transport parser accepts both synthetic
+lines with the same account and nickname. Only the unprefixed example passes
+the F1 check. This comparison follows the original 190 lines of the trial
+driver (SHA-256 `6c2ecd7a0c1d3c5d4329a3bc9bbceff8c8d3cefb3f9d1c9ab2b23f6e21387f16`).
+The [issue record](https://github.com/gonz0w/faction-bbs/issues/500#issuecomment-7933363478)
+identifies the executed binary and runner.
+
+Offline fixture checks passed for synthetic authority, denied egress, delay and
+replay. Plain and ANSI local chat PTYs covered draft isolation, private grants
+and cleanup. These checks do not establish real-service F1 interoperability.
+The service integration and authenticated IRC account boundary remain open.
+
+To reproduce the opt-in F1 fixture, use the qualified daemon, configuration and
+private build inputs described above. Set `TEST_BINARY` to the absolute core
+unit-test executable reported by Cargo. The Python command starts a disposable
+loopback service and two board processes with synthetic credentials.
+
+```sh
+cargo +1.96.0 test --offline --release --locked -p faction-core --lib --no-run
+python3 -B tools/check_verified_irc.py --f1 --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+```
