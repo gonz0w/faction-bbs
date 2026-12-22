@@ -1,5 +1,6 @@
 //! Only this test supplies synthetic service assertions. No IRC or peer database access.
 use super::*;
+mod service;
 mod wire;
 use crate::{Board, ChatKind, ChatLease, Session, Status, request_id};
 use std::{fs, os::unix::fs::DirBuilderExt, path::PathBuf};

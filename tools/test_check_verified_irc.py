@@ -78,3 +78,78 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             irc.pump(sock, io.BytesIO(b"WNAMES #private\r\n"), io.BytesIO())
         sock.sendall.assert_called_once()
+
+class F1Tests(unittest.TestCase):
+    A = b"0123456789abcdef0123456789abcdef"
+    B = b"fedcba9876543210fedcba9876543210"
+
+    def pump(self, payload, f1=True):
+        sock = Mock()
+        irc.pump(sock, io.BytesIO(b"WPRIVMSG #shared :" + payload + b"\r\n"), io.BytesIO(), f1=f1)
+        return sock
+
+    def test_f1_only_allows_the_exact_synthetic_exchange(self):
+        for payload in (b"F1 OFFER " + self.A, b"F1 ACCEPT " + self.A + b" " + self.B,
+                        b"F1 READY " + self.A + b" " + self.B + b" O",
+                        b"F1 READY " + self.A + b" " + self.B + b" S",
+                        b"F1 WITHDRAW " + self.A + b" " + self.B + b" O",
+                        b"F1 TEXT " + self.A + b" " + self.B + b" O 1 raven live owner",
+                        b"F1 TEXT " + self.A + b" " + self.B + b" S 1 raven live subscriber"):
+            with self.subTest(payload=payload):
+                self.pump(payload).sendall.assert_called_once_with(b"PRIVMSG #shared :" + payload + b"\r\n")
+        bad = (b"F1 OFFER " + self.A.upper(), b"F1 OFFER " + self.A + b" extra",
+               b"F1 ACCEPT " + self.A + b" " + self.A,
+               b"F1 WITHDRAW " + self.A + b" " + self.B + b" S",
+               b"F1 TEXT " + self.A + b" " + self.B + b" O 1 raven private",
+               b"F1 TEXT " + self.A + b" " + self.B + b" O 2 raven live owner",
+               b"F1 TEXT " + self.A + b" " + self.B + b" O 1 other live owner",
+               b"F1 TEXT " + self.A + b" " + self.B + b" S 1 raven live owner",
+               b"F471 " + self.A + b" owner 1 same live owner", b"OFFER " + self.A)
+        for payload in bad:
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                self.pump(payload)
+
+    def test_default_f471_still_rejects_f1(self):
+        with self.assertRaises(ValueError):
+            self.pump(b"F1 OFFER " + self.A, f1=False)
+        payload = b"F471 " + self.A + b" owner 1 same live owner"
+        self.pump(payload, f1=False).sendall.assert_called_once()
+
+    def test_f1_selects_only_the_independent_ignored_rust_test(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        for f1, test in ((False, 'journey::board_adapter'),
+                         (True, 'shared_chat::independent::tests::service::board_adapter')):
+            with tempfile.TemporaryDirectory() as directory, patch.object(irc.sp, 'Popen', side_effect=RuntimeError('stop')) as spawn:
+                with self.assertRaisesRegex(RuntimeError, 'stop'):
+                    irc.boards(Path(directory), '/fixture', 51400, '/cert', {'blackbbs':'synthetic'}, f1=f1)
+                self.assertEqual(spawn.call_args.args[0], ['/fixture', '--ignored', '--exact', test])
+
+    def test_stream_f1_preserves_the_verified_server_line(self):
+        from unittest.mock import MagicMock, patch
+        raw = b'@account=vaultbbs :vaultbbs!user@host PRIVMSG #shared :F1 OFFER ' + self.A + b'\r\n'
+        conn = MagicMock()
+        conn.makefile.return_value = io.BytesIO(raw)
+        source, sink = Mock(), Mock()
+        source.buffer, sink.buffer = io.BytesIO(b'R\n'), io.BytesIO()
+        with patch.object(irc.sys, 'argv', ['runner', '--stream', '--f1']), patch.object(irc.sys, 'stdin', source), patch.object(irc.sys, 'stdout', sink), patch.dict(irc.os.environ, {'FACTION_IRC_PORT':'51400','FACTION_IRC_CERT':'/cert'}), patch.object(irc, 'connect') as tls:
+            tls.return_value.__enter__.return_value = conn
+            irc.main()
+        self.assertEqual(sink.buffer.getvalue(), b'READY\n' + raw)
+        tls.assert_called_once_with(51400, '/cert')
+
+    def test_service_checks_closed_listener_after_a_failed_journey(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+        proc = Mock(pid=123)
+        proc.poll.return_value = None
+        probe = MagicMock()
+        probe.__enter__.return_value.connect_ex.return_value = 0
+        with tempfile.TemporaryDirectory() as directory, patch.object(irc.sp, 'Popen', return_value=proc), patch.object(irc.sp, 'run', return_value=Mock(stdout=b'n127.0.0.1:51400\n', returncode=0)), patch.object(irc, 'stop') as stop, patch.object(irc.socket, 'socket', return_value=probe):
+            with self.assertRaisesRegex(RuntimeError, 'listener remained'):
+                with irc.service(Path(directory), '/daemon', 51400):
+                    raise ValueError('journey failed')
+            stop.assert_called_once_with(proc)
+            probe.__enter__.return_value.connect_ex.assert_called_once_with(('127.0.0.1', 51400))

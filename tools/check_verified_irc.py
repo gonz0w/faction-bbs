@@ -1,4 +1,4 @@
-"""Opt-in #471 Ergo loopback proof. Generated credentials and temporary boards only."""
+"""Opt-in F471 or F1 Ergo loopback proof with synthetic disposable boards."""
 import argparse
 import base64
 import hashlib
@@ -105,7 +105,21 @@ def connect(port, cert, name="ergo.test"):
             yield conn
 
 
-def pump(conn, source, sink):
+def f1_message(cmd):
+    """Only the exact #500 synthetic journey may leave the TLS helper."""
+    challenge = rb"[0-9a-f]{32}"
+    pair = challenge + b" " + challenge
+    pattern = (rb"PRIVMSG #shared :F1 (?:OFFER " + challenge
+               + rb"|ACCEPT " + pair + rb"|READY " + pair + rb" [OS]"
+               + rb"|WITHDRAW " + pair + rb" O|TEXT " + pair
+               + rb" (?:O 1 raven live owner|S 1 raven live subscriber))")
+    if not re.fullmatch(pattern, cmd):
+        return False
+    fields = cmd.split(b" :", 1)[1].split(b" ")
+    return fields[1] == b"OFFER" or fields[2] != fields[3]
+
+
+def pump(conn, source, sink, *, f1=False):
     """One verified stream per board. Reject any non-fixture message on egress."""
     with closing(conn.makefile("rb")) as reader:
         while frame := source.readline(514):
@@ -120,10 +134,13 @@ def pump(conn, source, sink):
                 raise ValueError("invalid frame")
             cmd = frame[1:-2]
             if cmd.startswith(b"PRIVMSG "):
-                if not re.fullmatch(
-                    rb"PRIVMSG #shared :(?:(?:OFFER|ACCEPT) [0-9a-f]{32}|"
-                    rb"F471 [0-9a-f]{32} (?:owner|subscriber) 1 same live (?:owner|subscriber))", cmd
-                ):
+                if f1:
+                    allowed = f1_message(cmd)
+                else:
+                    allowed = re.fullmatch(
+                        rb"PRIVMSG #shared :(?:(?:OFFER|ACCEPT) [0-9a-f]{32}|"
+                        rb"F471 [0-9a-f]{32} (?:owner|subscriber) 1 same live (?:owner|subscriber))", cmd)
+                if not allowed:
                     raise ValueError("non-fixture data")
             elif cmd not in (
                 b"NAMES #shared", b"JOIN #shared", b"INVITE vaultbbs #shared",
@@ -208,9 +225,17 @@ def service(root, daemon, port):
             raise RuntimeError("unexpected service exit")
     finally:
         stop(proc)
+        closed_listener(port)
 
 
-def boards(root, binary, port, cert, accounts):
+def closed_listener(port):
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        if probe.connect_ex((HOST, port)) == 0:
+            raise RuntimeError("listener remained")
+
+
+def boards(root, binary, port, cert, accounts, *, f1=False):
     children = []
     try:
         for name, password in accounts.items():
@@ -220,7 +245,9 @@ def boards(root, binary, port, cert, accounts):
                        FACTION_IRC_PORT=str(port), FACTION_IRC_SIDE=name,
                        FACTION_IRC_AUTH=token(name, password),
                        FACTION_IRC_PYTHON=sys.executable, FACTION_IRC_TLS=str(Path(__file__).resolve()))
-            proc = sp.Popen([binary, "--ignored", "--exact", "journey::board_adapter"],
+            test = ("shared_chat::independent::tests::service::board_adapter"
+                    if f1 else "journey::board_adapter")
+            proc = sp.Popen([binary, "--ignored", "--exact", test],
                             env=env, cwd=directory, stdin=sp.DEVNULL, stdout=sp.PIPE,
                             stderr=sp.STDOUT, start_new_session=True)
             children.append((proc, directory))
@@ -232,7 +259,7 @@ def boards(root, binary, port, cert, accounts):
                     if p.poll() not in (None, 0):
                         # Only source locations. Never emit test or wire transcripts.
                         report = p.stdout.read()
-                        locations = re.findall(rb"verified_irc/(\w+\.rs:\d+)", report)
+                        locations = re.findall(rb"(?:verified_irc/|independent/tests/)([a-z_]+\.rs:\d+)", report)
                         print(directory.name, "phase", phase, locations[:3], flush=True)
                 raise RuntimeError("board assertion")
             if all(p.poll() == 0 for p, _ in children):
@@ -273,7 +300,7 @@ def run(args, root):
     final = policy(port)
     config = root / "fixture.yaml"
     cert = root / "fullchain.pem"
-    (root / "OWNED").write_text("471\n")
+    (root / "OWNED").write_text("500\n" if args.f1 else "471\n")
     (root / "ergo.motd").write_text("Synthetic fixture\n")
     sp.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-subj", "/CN=ergo.test", "-addext", "subjectAltName=DNS:ergo.test",
@@ -298,26 +325,24 @@ def run(args, root):
     config.write_text(rewrite(source.decode(), final))
     with service(root, daemon, port):
         negatives(port, cert)
-        boards(root, binary, port, cert, accounts)
-    with socket.socket() as probe:
-        probe.settimeout(1)
-        if probe.connect_ex((HOST, port)) == 0:
-            raise RuntimeError("listener remained")
+        boards(root, binary, port, cert, accounts, f1=args.f1)
+    closed_listener(port)
 
 
 def main():
     os.umask(0o077)
-    if sys.argv[1:] == ["--stream"]:
+    if sys.argv[1:] in (["--stream"], ["--stream", "--f1"]):
         with connect(int(os.environ["FACTION_IRC_PORT"]), os.environ["FACTION_IRC_CERT"]) as conn:
             sys.stdout.buffer.write(b"READY\n")
             sys.stdout.buffer.flush()
-            pump(conn, sys.stdin.buffer, sys.stdout.buffer)
+            pump(conn, sys.stdin.buffer, sys.stdout.buffer, f1="--f1" in sys.argv[1:])
         return
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--f1", action="store_true", help="run the independent #500 F1 journey")
     for flag in ("--daemon", "--config", "--test-binary"):
         parser.add_argument(flag, type=Path, required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="irc471-") as directory:
+    with tempfile.TemporaryDirectory(prefix="irc500-" if args.f1 else "irc471-") as directory:
         run(args, Path(directory))
     if Path(directory).exists():
         raise RuntimeError("fixture cleanup failed")
