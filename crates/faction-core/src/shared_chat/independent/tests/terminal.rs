@@ -64,7 +64,6 @@ impl Backend for Node {
     }
 }
 
-use faction_terminal::{LineEditor, LineEvent, text};
 use rustix::termios::{QueueSelector, tcdrain, tcflush, tcgetwinsize};
 use std::{
     env,
@@ -78,7 +77,7 @@ struct Terminal {
     prompt: Interaction,
     tty: File,
     ansi: bool,
-    draft: LineEditor,
+    draft: String,
     marker: &'static str,
     request: i64,
     interrupt_preview: bool,
@@ -94,10 +93,7 @@ impl Terminal {
         assert!(tty.is_terminal());
         let mut node = Node::new(side);
         node.grant(true);
-        let mut draft = LineEditor::default();
-        for byte in marker.bytes() {
-            assert!(draft.feed(byte, Instant::now()).is_none());
-        }
+        let draft = marker.to_owned();
         let mut terminal = Self {
             node,
             prompt: Interaction::new(),
@@ -151,40 +147,42 @@ impl Terminal {
     // Read one byte at a time. Never carry buffered answers across a preview.
     // The runner bounds every interaction and owns both terminals.
     fn step(&mut self) -> Option<WriteKey> {
-        let mut editor = LineEditor::default();
-        let input = loop {
+        // The script supplies short ASCII lines in both modes. Do not
+        // interpret editing or escape sequences as member commands here.
+        let mut input = String::new();
+        loop {
             let mut byte = [0];
             self.tty.read_exact(&mut byte).unwrap();
-            match editor.feed(byte[0], Instant::now()) {
-                Some(LineEvent::Submit(input)) => break input,
-                Some(LineEvent::Cancel | LineEvent::Discarded) => {
+            match byte[0] {
+                b'\n' => break,
+                3 => {
                     assert!(matches!(self.prompt.state, interaction::State::Confirm(_)));
-                    break String::new();
+                    input.clear();
+                    break;
                 }
-                None => {}
+                32..=126 if input.len() < 768 => input.push(char::from(byte[0])),
+                _ => panic!("invalid fixture input"),
             }
-        };
+        }
         let notice = match self.prompt.submit(&mut self.node, &input) {
             Action::Notice(message) => message,
             Action::Poll => {
                 let line = self.node.poll().unwrap();
-                text::render(&format!("{}: {}", line.origin, line.body), false)
+                let display = format!("{}: {}", line.origin, line.body);
+                assert!(display.bytes().all(|b| (32..=126).contains(&b)));
+                display
             }
             Action::Send(key) => {
                 self.draw("Queued");
                 return Some(key);
             }
             Action::Local if input == "/local" => {
-                assert_eq!(self.draft.text(), self.marker);
+                assert_eq!(self.draft, self.marker);
                 "Local draft restored".into()
             }
             Action::Local => {
-                for byte in input.bytes() {
-                    assert!(self.draft.feed(byte, Instant::now()).is_none());
-                }
-                let Some(LineEvent::Submit(body)) = self.draft.feed(b'\n', Instant::now()) else {
-                    panic!("missing local line")
-                };
+                let mut body = std::mem::take(&mut self.draft);
+                body.push_str(&input);
                 assert_eq!(body, format!("{} kept", self.marker));
                 self.node
                     .board
