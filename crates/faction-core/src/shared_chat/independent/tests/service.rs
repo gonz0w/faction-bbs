@@ -205,3 +205,5 @@ fn ergo_non_ident_marker_preserves_the_authenticated_origin() {
         assert_eq!((input.account, input.nick), (OWNER, OWNER));
     }
 }
+
+mod connection;

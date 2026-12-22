@@ -148,7 +148,7 @@ impl Message {
     }
 }
 
-struct Registration {
+pub(super) struct Registration {
     nick: String,
     offered: HashSet<String>,
     acked: HashSet<String>,
@@ -160,7 +160,7 @@ struct Registration {
 }
 
 impl Registration {
-    fn new(nick: &str) -> Self {
+    pub(super) fn new(nick: &str) -> Self {
         Self {
             nick: nick.to_owned(),
             offered: HashSet::new(),
@@ -173,7 +173,11 @@ impl Registration {
         }
     }
 
-    fn observe(&mut self, m: &Message) -> Result<Vec<&'static str>, &'static str> {
+    pub(super) fn ready(&self) -> bool {
+        self.ready
+    }
+
+    pub(super) fn observe(&mut self, m: &Message) -> Result<Vec<&'static str>, &'static str> {
         let p = &m.params;
         if m.nick.is_some() {
             return Err("user traffic during registration");
@@ -444,7 +448,7 @@ impl Client {
                     client.send(action)?;
                 }
             }
-            if registration.ready {
+            if registration.ready() {
                 return Ok(client);
             }
         }
