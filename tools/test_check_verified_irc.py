@@ -153,3 +153,12 @@ class F1Tests(unittest.TestCase):
                     raise ValueError('journey failed')
             stop.assert_called_once_with(proc)
             probe.__enter__.return_value.connect_ex.assert_called_once_with(('127.0.0.1', 51400))
+
+class SetupEvidence(unittest.TestCase):
+    def test_missing_or_ambiguous_setup_is_not_a_measured_refusal(self):
+        marker = b"SETUP517 prefix-differs invite=tagged\n"
+        ok = b"test result: ok. 1 passed;"
+        self.assertEqual(irc.setup_result(marker + ok, "vaultbbs"), "tagged")
+        for report in (ok, marker, marker + marker + ok, marker.replace(b"tagged", b"other") + ok):
+            with self.assertRaises(ValueError):
+                irc.setup_result(report, "vaultbbs")

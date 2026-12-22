@@ -235,7 +235,18 @@ def closed_listener(port):
             raise RuntimeError("listener remained")
 
 
-def boards(root, binary, port, cert, accounts, *, f1=False):
+def setup_result(report, name):
+    choices = ("tagged", "absent") if name == "vaultbbs" else ("owner",)
+    markers = [line for line in report.splitlines() if b"SETUP517" in line]
+    if len(markers) != 1 or b"test result: ok. 1 passed;" not in report:
+        raise ValueError("missing setup decision")
+    for choice in choices:
+        if markers[0] == b"SETUP517 prefix-differs invite=" + choice.encode():
+            return choice
+    raise ValueError("unknown setup decision")
+
+
+def boards(root, binary, port, cert, accounts, *, f1=False, setup=False):
     children = []
     try:
         for name, password in accounts.items():
@@ -247,7 +258,12 @@ def boards(root, binary, port, cert, accounts, *, f1=False):
                        FACTION_IRC_PYTHON=sys.executable, FACTION_IRC_TLS=str(Path(__file__).resolve()))
             test = ("shared_chat::independent::tests::service::board_adapter"
                     if f1 else "journey::board_adapter")
-            proc = sp.Popen([binary, "--ignored", "--exact", test],
+            if setup:
+                test = "shared_chat::independent::tests::service::connection::live::service_setup"
+            command = [binary, "--ignored", "--exact", test]
+            if setup:
+                command.append("--nocapture")
+            proc = sp.Popen(command,
                             env=env, cwd=directory, stdin=sp.DEVNULL, stdout=sp.PIPE,
                             stderr=sp.STDOUT, start_new_session=True)
             children.append((proc, directory))
@@ -272,11 +288,19 @@ def boards(root, binary, port, cert, accounts, *, f1=False):
         else:
             raise RuntimeError("board timeout")
         for p, directory in children:
-            if b"test result: ok. 1 passed;" not in p.stdout.read() or phase != 7:
+            report = p.stdout.read()
+            if setup:
+                result = setup_result(report, directory.name)
+                if directory.name == "vaultbbs":
+                    print("Subscriber invitation tag:", result)
+            if b"test result: ok. 1 passed;" not in report or phase != (4 if setup else 7):
                 raise RuntimeError("incomplete journey")
             if any(directory.iterdir()):
                 raise RuntimeError("leftover board state")
-        print("two independent boards passed all six checkpoints", flush=True)
+        if setup:
+            print("Both boards refused the service prefix before F1 handoff")
+        else:
+            print("two independent boards passed all six checkpoints", flush=True)
     finally:
         for p, _ in children:
             if p.poll() is None:
@@ -300,7 +324,7 @@ def run(args, root):
     final = policy(port)
     config = root / "fixture.yaml"
     cert = root / "fullchain.pem"
-    (root / "OWNED").write_text("500\n" if args.f1 else "471\n")
+    (root / "OWNED").write_text("517\n" if args.setup else "500\n" if args.f1 else "471\n")
     (root / "ergo.motd").write_text("Synthetic fixture\n")
     sp.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-subj", "/CN=ergo.test", "-addext", "subjectAltName=DNS:ergo.test",
@@ -325,7 +349,7 @@ def run(args, root):
     config.write_text(rewrite(source.decode(), final))
     with service(root, daemon, port):
         negatives(port, cert)
-        boards(root, binary, port, cert, accounts, f1=args.f1)
+        boards(root, binary, port, cert, accounts, f1=args.f1, setup=args.setup)
     closed_listener(port)
 
 
@@ -338,11 +362,13 @@ def main():
             pump(conn, sys.stdin.buffer, sys.stdout.buffer, f1="--f1" in sys.argv[1:])
         return
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--f1", action="store_true", help="run the independent #500 F1 journey")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--setup", action="store_true", help="compare real setup with the offline gate")
+    mode.add_argument("--f1", action="store_true", help="run the independent #500 F1 journey")
     for flag in ("--daemon", "--config", "--test-binary"):
         parser.add_argument(flag, type=Path, required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="irc500-" if args.f1 else "irc471-") as directory:
+    with tempfile.TemporaryDirectory(prefix="irc517-" if args.setup else "irc500-" if args.f1 else "irc471-") as directory:
         run(args, Path(directory))
     if Path(directory).exists():
         raise RuntimeError("fixture cleanup failed")
