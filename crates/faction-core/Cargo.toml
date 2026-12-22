@@ -13,3 +13,6 @@ rusqlite.workspace = true
 rustix.workspace = true
 base64.workspace = true
 faction-articles = { path = "../faction-articles" }
+
+[dev-dependencies]
+faction-terminal = { path = "../faction-terminal" }

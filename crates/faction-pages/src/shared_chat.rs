@@ -5,70 +5,56 @@
 use faction_core::shared_chat::{Event, Join, Preview, SharedChat, Side};
 use faction_core::{Board, ChatLease};
 
-/// Route only Local to the caller's existing local interaction. Every other
-/// result consumes the submitted line, including rejected shared input.
-pub enum Action {
-    Local,
-    Notice(String),
-    Send(Event),
-    Poll,
-    Quit,
+mod interaction;
+pub use interaction::Action;
+use interaction::{Backend, Interaction, State};
+
+struct LocalPair<'a> {
+    side: Side,
+    board: &'a mut Board,
+    lease: &'a ChatLease,
+    chat: &'a mut SharedChat,
 }
 
-enum State {
-    Local,
-    Detached,
-    Confirm(Preview),
-    Joined { join: Join, label: String },
+impl Backend for LocalPair<'_> {
+    fn preview(&mut self) -> Option<Preview> {
+        self.chat.preview(self.side, self.board, self.lease).ok()
+    }
+    fn decline(&mut self, preview: Preview) {
+        self.chat.decline(preview)
+    }
+    fn confirm(&mut self, preview: Preview) -> Option<Join> {
+        self.chat.confirm(self.board, self.lease, preview).ok()
+    }
+    fn validate(&mut self, join: &Join) -> bool {
+        self.chat.validate(self.board, self.lease, join).is_ok()
+    }
+    fn leave(&mut self, join: &Join) {
+        let _ = self.chat.leave(self.board, self.lease, join);
+    }
+    fn send(&mut self, join: &Join, body: &str) -> Option<Event> {
+        self.chat.send(self.board, self.lease, join, body).ok()
+    }
 }
 
 pub struct Prompt {
     side: Side,
-    state: State,
+    interaction: Interaction,
 }
-
-const UNAVAILABLE: &str = "Shared chat unavailable. Use /local or /shared for a fresh preview.";
 
 impl Prompt {
     pub fn new(side: Side) -> Self {
         Self {
             side,
-            state: State::Local,
+            interaction: Interaction::new(),
         }
     }
-
-    /// ASCII prompts fit the existing minimum terminal geometry. A complete
-    /// scope notice accompanies both the preview and successful confirmation.
     pub fn label(&self) -> Option<&str> {
-        match &self.state {
-            State::Local => None,
-            State::Detached => Some("chat[choose]> "),
-            State::Confirm(_) => Some("Join shared?> "),
-            State::Joined { label, .. } => Some(label),
-        }
+        self.interaction.label()
     }
-
     pub fn joined(&self) -> bool {
-        matches!(self.state, State::Joined { .. })
+        self.interaction.joined()
     }
-
-    fn preview(&mut self, board: &mut Board, lease: &ChatLease, chat: &mut SharedChat) -> Action {
-        match chat.preview(self.side, board, lease) {
-            Ok(preview) => {
-                let notice = format!(
-                    "{}\nType JOIN to enter shared chat; Enter or any other answer declines.",
-                    preview.plain()
-                );
-                self.state = State::Confirm(preview);
-                Action::Notice(notice)
-            }
-            Err(_) => {
-                self.state = State::Detached;
-                Action::Notice(UNAVAILABLE.into())
-            }
-        }
-    }
-
     pub fn submit(
         &mut self,
         board: &mut Board,
@@ -76,87 +62,15 @@ impl Prompt {
         chat: &mut SharedChat,
         input: &str,
     ) -> Action {
-        let state = std::mem::replace(&mut self.state, State::Detached);
-        match state {
-            State::Local => {
-                if input == "/shared" {
-                    self.preview(board, lease, chat)
-                } else {
-                    self.state = State::Local;
-                    Action::Local
-                }
-            }
-            State::Confirm(preview) => {
-                if input != "JOIN" {
-                    chat.decline(preview);
-                    return Action::Notice("Shared join declined. Use /local or /shared.".into());
-                }
-                let scope = preview.plain().to_owned();
-                let channel = preview.channel();
-                // Core channel labels are ASCII and at most 32 bytes. Keep
-                // the prompt at most 30 bytes without shortening the notice.
-                let channel = if channel.len() > 20 {
-                    format!("{}...", &channel[..17])
-                } else {
-                    channel.to_owned()
-                };
-                let label = format!("shared[{channel}]> ");
-                match chat.confirm(board, lease, preview) {
-                    Ok(join) => {
-                        self.state = State::Joined { join, label };
-                        Action::Notice(scope)
-                    }
-                    Err(_) => Action::Notice(UNAVAILABLE.into()),
-                }
-            }
-            State::Detached => match input {
-                "/shared" => self.preview(board, lease, chat),
-                "/local" => {
-                    self.state = State::Local;
-                    Action::Local
-                }
-                "/quit" => Action::Quit,
-                _ => Action::Notice("Choose /local or /shared; input was not sent.".into()),
+        self.interaction.submit(
+            &mut LocalPair {
+                side: self.side,
+                board,
+                lease,
+                chat,
             },
-            State::Joined { join, label } => {
-                if !matches!(input, "/part" | "/local" | "/quit")
-                    && chat.validate(board, lease, &join).is_err()
-                {
-                    return Action::Notice(UNAVAILABLE.into());
-                }
-                match input {
-                    "/part" | "/local" | "/quit" => {
-                        // Exit is deliberate even if link loss has already
-                        // invalidated participation. Core still checks cleanup.
-                        let _ = chat.leave(board, lease, &join);
-                        match input {
-                            "/local" => {
-                                self.state = State::Local;
-                                Action::Local
-                            }
-                            "/quit" => Action::Quit,
-                            _ => Action::Notice("Left shared chat. Use /local or /shared.".into()),
-                        }
-                    }
-                    "" | "/poll" => {
-                        self.state = State::Joined { join, label };
-                        Action::Poll
-                    }
-                    _ => {
-                        let sent = chat.send(board, lease, &join, input);
-                        // Invalid bodies and absent receivers do not change the
-                        // selected destination or spill the body into local chat.
-                        if chat.validate(board, lease, &join).is_ok() {
-                            self.state = State::Joined { join, label };
-                        }
-                        match sent {
-                            Ok(event) => Action::Send(event),
-                            Err(_) => Action::Notice("Shared input refused.".into()),
-                        }
-                    }
-                }
-            }
-        }
+            input,
+        )
     }
 
     /// A checked received line is inert text, never another input command.
@@ -168,7 +82,7 @@ impl Prompt {
         chat: &mut SharedChat,
         event: Event,
     ) -> String {
-        let State::Joined { join, .. } = &self.state else {
+        let State::Joined { join, .. } = &self.interaction.state else {
             return "Shared line refused.".into();
         };
         match chat.display(board, lease, join, event) {
@@ -177,7 +91,7 @@ impl Prompt {
             }
             Err(_) => {
                 if chat.validate(board, lease, join).is_err() {
-                    self.state = State::Detached;
+                    self.interaction.state = State::Detached;
                 }
                 "Shared line refused.".into()
             }
@@ -187,7 +101,7 @@ impl Prompt {
     /// Leave shared participation even when the caller retains its social lease.
     /// Local joins and drafts belong to the caller and are never consulted here.
     pub fn exit(&mut self, board: &mut Board, lease: &ChatLease, chat: &mut SharedChat) {
-        match std::mem::replace(&mut self.state, State::Detached) {
+        match std::mem::replace(&mut self.interaction.state, State::Detached) {
             State::Joined { join, .. } => {
                 let _ = chat.leave(board, lease, &join);
             }

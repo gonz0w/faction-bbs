@@ -284,7 +284,7 @@ withdrawal or close the transport so the other board observes the change.
 Run the endpoint and [frame cases](../crates/faction-core/src/shared_chat/frame/tests.rs)
 with `cargo test --locked --release -p faction-core --lib shared_chat::`.
 They exercise state in one process. Deadlines are checked on use. The
-[terminal fixture](invited-live-chat.md#terminal-consent-fixture) still
-uses the earlier in-memory adapter and requires explicit local return.
-Service authentication, socket scheduling, idle expiry, delivery and
-integrated terminal rendering remain unproved for this endpoint.
+[independent endpoint terminal fixture](invited-live-chat.md#independent-endpoint-terminal-fixture)
+now exercises the shared command routing with synthetic F1 input on two plain
+and ANSI PTYs. It requires explicit local return. Service authentication,
+socket scheduling, idle expiry and delivery remain unproved for this endpoint.
