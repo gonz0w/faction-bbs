@@ -256,3 +256,21 @@ fn failed_transport_write_requires_new_connection_proofs() {
     a.private_only();
     b.private_only();
 }
+
+#[test]
+fn setup_preserves_server_origin_and_invite_tag() {
+    let mut batch = setup(SUBSCRIBER);
+    let mut b = Connection::new(Side::Subscriber);
+    let id = b.open();
+    batch[0] = batch[0].replacen(":s ", ":ergo.test ", 1);
+    assert_eq!(
+        b.establish(id, true, &batch),
+        Err("unexpected server origin")
+    );
+    assert_eq!(live::invitation(&batch), Some("tagged"));
+    batch[10] = batch[10].replace("@account=blackbbs ", "");
+    assert_eq!(live::invitation(&batch), Some("absent"));
+    batch.remove(10);
+    assert_eq!(live::invitation(&batch), None);
+}
+mod live;

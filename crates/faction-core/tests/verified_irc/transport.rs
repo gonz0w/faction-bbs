@@ -344,6 +344,7 @@ fn auth_payload(nick: &str, encoded: &str) -> Result<(), &'static str> {
 }
 
 pub struct Client {
+    pub(super) setup: Option<Vec<String>>,
     child: Child,
     input: ChildStdin,
     output: Receiver<Result<Vec<u8>, &'static str>>,
@@ -356,6 +357,10 @@ pub struct Client {
 
 impl Client {
     pub fn connect(nick: &str, f1: bool) -> Result<Self, &'static str> {
+        Self::start(nick, f1, false)
+    }
+
+    pub(super) fn start(nick: &str, f1: bool, observe_setup: bool) -> Result<Self, &'static str> {
         if !["blackbbs", "vaultbbs"].contains(&nick) {
             return Err("unknown fixture board");
         }
@@ -420,6 +425,7 @@ impl Client {
             }
         });
         let mut client = Self {
+            setup: observe_setup.then(Vec::new),
             child,
             input,
             output,
@@ -496,7 +502,19 @@ impl Client {
         }
         let raw = self.read_line()?;
         match Message::parse(&raw) {
-            Ok(m) => Ok((m, raw)),
+            Ok(m) => {
+                if let Some(batch) = &mut self.setup {
+                    if batch.len() >= 64 {
+                        return Err("setup batch full");
+                    }
+                    batch.push(
+                        std::str::from_utf8(&raw)
+                            .map_err(|_| "invalid setup")?
+                            .to_owned(),
+                    );
+                }
+                Ok((m, raw))
+            }
             Err(e) => {
                 self.stop();
                 Err(e)

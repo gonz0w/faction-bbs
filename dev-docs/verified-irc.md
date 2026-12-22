@@ -196,3 +196,38 @@ cargo +1.96.0 test --offline --release --locked -p faction-core --lib --no-run
 python3 -B tools/check_verified_irc.py --f1 --daemon "$BUILD/ergo-darwin" \
   --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
 ```
+
+## Live setup against the connection gate
+
+The authorized [#517 trial](https://github.com/gonz0w/faction-bbs/issues/517#issuecomment-7961324406)
+compared unmodified private Ergo setup events with the offline #513 connection
+gate on macOS ARM64 loopback. It used the retained #471 daemon and pinned
+configuration with two disposable board processes and fresh synthetic
+credentials. Wrong TLS name and invalid SASL proof were refused. Both processes
+completed the original registration, invitation, mode and roster checks. The
+subscriber's invitation carried the expected account tag.
+
+The unchanged #513 gate refused both setup batches with `unexpected server
+origin`. The actual welcome used the configured server prefix, while that
+synthetic gate requires `:s`. The trial did not rewrite the service events or
+bypass the check. Both endpoints retired before member handoff. This is a
+**no-go** for that gate against this live setup. It establishes no live member
+text, withdrawal or reconnect result for the gate, and does not change the
+separate #504 observation above. Configuring and verifying the exact service
+origin requires separate work.
+
+The runner checked local private histories, closed the listener, reaped both
+board processes and removed temporary state. An independent process lookup
+found no matching daemon, board or helper. The trial parent was empty. The
+[issue record](https://github.com/gonz0w/faction-bbs/issues/517#issuecomment-7961324406)
+records the runner, daemon and test executable digests and offline checks.
+
+With separate authorization for a fresh isolated trial, the same qualified
+daemon, configuration and release core unit-test executable can be selected
+as above. This command runs the setup comparison, not the F1 text journey.
+
+```sh
+cargo +1.96.0 test --offline --release --locked -p faction-core --lib --no-run
+python3 -B tools/check_verified_irc.py --setup --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+```
