@@ -1,6 +1,7 @@
 //! Only this test supplies synthetic service assertions. No IRC or peer database access.
 use super::*;
 mod service;
+mod terminal;
 mod wire;
 use crate::{Board, ChatKind, ChatLease, Session, Status, request_id};
 use std::{fs, os::unix::fs::DirBuilderExt, path::PathBuf};
@@ -15,6 +16,7 @@ impl Drop for Temp {
 }
 struct Node {
     ep: LocalEndpoint,
+    control: Option<Outbound>,
     board: Board,
     root: Session,
     lease: ChatLease,
@@ -69,6 +71,7 @@ impl Node {
         let ep = LocalEndpoint::new(&mut board, &root, profile(side)).unwrap();
         Self {
             ep,
+            control: None,
             board,
             root,
             member,

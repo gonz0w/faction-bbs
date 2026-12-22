@@ -1,19 +1,19 @@
 use super::*;
 
 // Synthetic server assertions only: TLS, registration and two-board roster are assumed.
-fn server_line(account: &str, command: &str) -> String {
+pub(super) fn server_line(account: &str, command: &str) -> String {
     format!("@account={account} :{account}!u@host {command}")
 }
-fn checked<'a>(node: &Node, line: &'a str) -> Result<PeerFrame<'a>> {
+pub(super) fn checked<'a>(node: &Node, line: &'a str) -> Result<PeerFrame<'a>> {
     super::incoming::checked(&node.ep, line.as_bytes())
 }
-fn control_line(account: &str, msg: &Outbound) -> String {
+pub(super) fn control_line(account: &str, msg: &Outbound) -> String {
     server_line(
         account,
         &format!("PRIVMSG {} :{}\r\n", msg.channel(), msg.payload()),
     )
 }
-fn wire_pair(a: &mut Node, b: &mut Node) {
+pub(super) fn wire_pair(a: &mut Node, b: &mut Node) {
     let offer = a.ep.offer(&mut a.board, &a.root).unwrap();
     let line = control_line("blackbbs", &offer);
     let input = checked(b, &line).unwrap();

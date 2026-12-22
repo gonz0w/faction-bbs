@@ -132,7 +132,7 @@ cargo test --locked --release -p faction-core --test shared_chat
 
 ## Terminal consent fixture
 
-Only the [test adapter](../crates/faction-cli/tests/shared_chat_terminal.rs)
+The [test adapter](../crates/faction-cli/tests/shared_chat_terminal.rs)
 connects the [prompt](../crates/faction-pages/src/shared_chat.rs) to two
 terminals. The console and service still accept local chat commands only.
 This fixture uses one process and two temporary SQLite boards. It opens
@@ -171,6 +171,34 @@ Then pass the executable path from Cargo's `Running tests/shared_chat_terminal.r
 line to `python3 -B tools/smoke_shared_chat.py` as its sole argument.
 The driver runs the ignored test once per mode, checks for private markers
 and removes the disposable boards. It prints no transcript.
+
+### Independent endpoint terminal fixture
+
+The separate [F1 terminal test](../crates/faction-core/src/shared_chat/independent/tests/terminal.rs)
+uses the same command routing with one independent local endpoint and board
+per participant. Synthetic checked service lines connect the endpoints within
+the test process. The [PTY driver](../tools/smoke_endpoint_chat.py) exercises
+plain and ANSI terminals at 40 by 18. Both participants use the same display
+handle, with distinct board origins.
+
+The journey checks separate consent, decline, queued and interrupted preview
+input, refusal before peer readiness, text in both directions, stalled writes,
+departure, revocation, link loss, withdrawal and expiry. It checks local draft
+restoration and private markers, then removes the marked disposable boards.
+The test explicitly signals transport loss to the other endpoint because that
+endpoint cannot observe a remote lease closing by itself.
+
+Build the core unit-test executable and pass its reported path to the driver.
+
+```sh
+cargo +1.96.0 test --offline --locked --release -p faction-core --lib shared_chat::
+python3 -B tools/smoke_endpoint_chat.py "$CORE_TEST"
+```
+
+Set `CORE_TEST` to the unit-test executable reported by Cargo. The ignored
+two-terminal test is run by the driver. This proves the injected interaction
+with synthetic service assertions. A real service still needs authenticated
+peer identity, membership checks and bounded socket scheduling.
 
 ## What the experiment can establish
 
