@@ -23,6 +23,27 @@ already received by another operator. An opt-in synthetic terminal fixture
 exercises a preview and confirmation. The shipping interface has no sharing
 prompt or network service yet. See the [technical boundaries](../dev-docs/invited-news.md#local-consent-api).
 
+## Selected rules for alpha.3
+
+The owner selected session-only invited sharing for alpha.3. Before an author
+agrees to share a post, the preview must show the destination, the exact text
+and disclosed headers, and explain that both operators can read it. Recipients
+can keep copies even after the author withdraws permission. A new sharing
+session requires fresh consent.
+
+Each direction is limited to 16 articles of at most 4 KiB each. Sharing stops
+when that limit is reached. Moderation hides and discards the affected text,
+while its ID stays until the session ends to help prevent replay. Removing an
+invitation or exiting discards the shared session state. Copies already kept
+elsewhere cannot be recalled.
+
+If history is uncertain or either board is restored, sharing stops. Both
+sysops must approve a fresh invitation for future posts only. There is no
+durable checkpoint or automatic recovery. The adapter remains planned. See the
+[retention decision](../dev-docs/decisions/0083-invited-session-retention.md).
+
+## Local codec and limits
+
 `faction-articles` is a small Rust library using the existing reviewed base64 crate with validated construction,
 parse and deterministic serialization for a bounded text-only profile. It accepts
 explicit identity/date/group/path metadata; it does not generate missing historical
@@ -42,7 +63,7 @@ Unsupported headers/parts/charsets, HTML, binary attachments and decoded termina
 controls fail explicitly. This is a bounded text profile, not a universal provider
 parser. No file/URL is opened by parsing an article.
 
-Limits remain 24 KiB wire, 4 KiB headers, 16 KiB decoded body, 998 physical input
+The general codec allows 24 KiB wire, 4 KiB headers, 16 KiB decoded body, 998 physical input
 bytes per line, four groups and sixteen emitted references. Local projection scans
 at most 128 ancestors, keeping root plus nearest fifteen. Header injection,
 duplicates, invalid IDs/calendar/weekday/time values and self/duplicate references
