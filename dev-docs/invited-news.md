@@ -74,6 +74,35 @@ authenticated peer credentials to the invitation generation and recheck
 authority when serving and during delayed writes. It must stop if that authority
 is lost. It needs its own recovery and retention design before durable service.
 
+### Synthetic terminal consent
+
+The opt-in [terminal fixture](../crates/faction-cli/tests/article_terminal.rs)
+uses a disposable board and the real local consent API. The sysop creates a
+synthetic invitation, then the author reviews the peer label and public ID,
+operator visibility and retained-copy warning, article headers and decoded
+text. Subject and body use reversible ASCII escapes for spaces, newlines,
+backslashes and Unicode. Join the displayed content rows without their `| `
+prefix to recover each field. The fixture supports plain and ANSI terminals
+at a minimum of 40 columns by 18 rows.
+
+Type `NEXT` after each displayed page. After the final page, type `SHARE`
+to grant local permission, or press Enter to decline. Early confirmation,
+interruption, timeout, failed output or insufficient geometry grants nothing.
+The core rechecks authority after confirmation. The fixture can then exercise
+withdrawal with `WITHDRAW`. Local authorization does not deliver an article.
+This is a test adapter with synthetic state, not a shipping terminal route or
+NNTP service.
+
+From the repository root, build the ignored integration-test executable and
+set `ARTICLE_TEST` to the absolute executable path reported by Cargo. The
+runner uses private temporary directories and PTYs, tests both terminal modes
+and removes its owned fixture state.
+
+```sh
+cargo +1.96.0 test --offline --release --locked -p faction-cli --test article_terminal --no-run
+python3 -B tools/smoke_article_consent.py "$ARTICLE_TEST"
+```
+
 ## Boundaries for sharing
 
 The [model](../crates/faction-core/tests/invited_news/model.rs) and offline

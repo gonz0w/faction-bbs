@@ -19,8 +19,9 @@ The core also provides a local consent API for one invited room and peer.
 An author can inspect the destination, disclosure warning and exact article
 before granting permission for that post. A sysop can hold a post or remove the
 invitation. Withdrawal stops future authorized copies, but cannot recall a copy
-already received by another operator. The API has no member-facing prompt or
-network service yet. See the [technical boundaries](../dev-docs/invited-news.md#local-consent-api).
+already received by another operator. An opt-in synthetic terminal fixture
+exercises a preview and confirmation. The shipping interface has no sharing
+prompt or network service yet. See the [technical boundaries](../dev-docs/invited-news.md#local-consent-api).
 
 `faction-articles` is a small Rust library using the existing reviewed base64 crate with validated construction,
 parse and deterministic serialization for a bounded text-only profile. It accepts
