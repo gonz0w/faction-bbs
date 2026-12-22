@@ -189,11 +189,10 @@ fn run() {
     barrier(6).unwrap();
 }
 
-// Characterize the #500 no-go independently of the live daemon. The generic
-// parser retains the account and nick in both cases, but those are not enough
-// to admit the unmodified frame at the stricter F1 boundary.
+// The #500 trial found that Ergo marks a non-Ident username with one
+// leading tilde. Both spellings must keep the original account and nick.
 #[test]
-fn ergo_non_ident_prefix_stops_at_the_f1_boundary() {
+fn ergo_non_ident_marker_preserves_the_authenticated_origin() {
     let n = Node::new(Side::Subscriber);
     for user in ["user", "~user"] {
         let raw = format!(
@@ -202,6 +201,7 @@ fn ergo_non_ident_prefix_stops_at_the_f1_boundary() {
         let message = transport::Message::parse(raw.as_bytes()).unwrap();
         assert_eq!(message.account.as_deref(), Some(OWNER));
         assert_eq!(message.nick.as_deref(), Some(OWNER));
-        assert_eq!(service_frame(&n, raw.as_bytes()).is_ok(), user == "user");
+        let input = service_frame(&n, raw.as_bytes()).unwrap();
+        assert_eq!((input.account, input.nick), (OWNER, OWNER));
     }
 }

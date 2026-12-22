@@ -246,8 +246,12 @@ an offer from Blackout in this form, followed by CRLF.
 ```
 
 The fixture accepts only the server's single, unescaped `account` tag and a
-`nick!user@host` prefix. It limits the user and host fields to ASCII letters,
-digits, dots, underscores and hyphens. The tag and prefix together can use
+`nick!user@host` prefix. The nonempty user and host fields use ASCII letters,
+digits, dots, underscores and hyphens. A user may have one leading ASCII
+tilde before those characters, as in `nick!~user@host`. The tilde is not
+allowed elsewhere. Neither the marker nor user spelling grants authority.
+The original prefix remains unchanged and the marker counts toward its limit.
+The tag and prefix together can use
 128 bytes including both spaces. The command through CRLF can use 384 bytes
 even when the prefix is short. The whole line must fit in 512 bytes.
 
@@ -258,7 +262,9 @@ both boards' delayed writes through this check. On withdrawal the receiver
 discards its unread line and stops any partially written reply.
 
 The fixture assumes an authenticated service connection and a checked
-two-board roster. Anyone can type the example above. A live adapter must
+two-board roster. Anyone can type the example above. The [macOS F1 trial](verified-irc.md#independent-f1-trial)
+checked these lines through a private service after the grammar change.
+A live adapter must
 establish [service identity and membership](#identity-before-text) on the
 same connection before trusting a line. The parser is confined to tests.
 It opens no socket and gives members no way to supply IRC frames.

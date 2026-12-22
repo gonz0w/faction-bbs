@@ -146,12 +146,12 @@ The opt-in macOS ARM64 trial at revision
 proof were rejected. Both board processes reached barrier 3 after registration,
 channel mode and exact roster checks. Phase 4 then failed with the
 `service.rs:69` tilde-prefix diagnostic. The second diagnostic may reflect
-peer departure. Ergo can emit `nick!~user@host`, while the checked incoming
-boundary rejects that form. The pinned Ergo
+peer departure. Ergo can emit `nick!~user@host`, which the original
+receiver rejected. The pinned Ergo
 [SetNames implementation](https://github.com/ergochat/ergo/blob/63c743a70644f0f19109508ade8580bf37f7d23d/irc/client.go#L1048-L1067)
 prepends the tilde for users without Ident.
 
-The result is a **no-go** for this live F1 fixture. Live acceptance, READY,
+That trial was a **no-go** for its original F1 fixture. Live acceptance, READY,
 TEXT and withdrawal were not demonstrated. The trial did not rewrite the
 server prefix or relax the trust check. The failure path stopped and checked
 the listener, reaped the children and removed temporary state. A separate
@@ -160,8 +160,8 @@ configuration remained in the dedicated trial parent.
 
 The [offline comparison](../crates/faction-core/src/shared_chat/independent/tests/service.rs)
 varies only the leading tilde. The transport parser accepts both synthetic
-lines with the same account and nickname. Only the unprefixed example passes
-the F1 check. This comparison follows the original 190 lines of the trial
+lines with the same account and nickname. At `d758bc4`, only the unprefixed
+example passed the F1 check. Both now pass with the same verified origin. This comparison follows the original 190 lines of the trial
 driver (SHA-256 `6c2ecd7a0c1d3c5d4329a3bc9bbceff8c8d3cefb3f9d1c9ab2b23f6e21387f16`).
 The [issue record](https://github.com/gonz0w/faction-bbs/issues/500#issuecomment-7933363478)
 identifies the executed binary and runner.
@@ -170,6 +170,21 @@ Offline fixture checks passed for synthetic authority, denied egress, delay and
 replay. Plain and ANSI local chat PTYs covered draft isolation, private grants
 and cleanup. These checks do not establish real-service F1 interoperability.
 The service integration and authenticated IRC account boundary remain open.
+
+After the username grammar change, the [#504 trial](https://github.com/gonz0w/faction-bbs/issues/504#issuecomment-7934277751)
+passed on macOS ARM64 at `f002e40147d914ab33d77a3f5b209ff174a28adc`
+using the retained #471 daemon and configuration. The board processes checked
+the original server lines from the unchanged runner. Wrong TLS name and synthetic SASL proof were rejected.
+Both independent boards passed all six checkpoints, including exact roster and
+modes, OFFER and ACCEPT, explicit JOIN consent, both READY frames, a
+`WouldBlock` followed by delayed TEXT in each direction, replay refusal and
+withdrawal. The checked origins were `raven@blackout` and `raven@vault`.
+No private history or draft fallback occurred.
+
+The listener closed, children were reaped and temporary state was removed.
+Independent lookup found no matching child or daemon. Only the extracted
+public `default.yaml` remained in the dedicated trial parent. This result
+does not establish product service integration or NetBSD execution.
 
 To reproduce the opt-in F1 fixture, use the qualified daemon, configuration and
 private build inputs described above. Set `TEST_BINARY` to the absolute core

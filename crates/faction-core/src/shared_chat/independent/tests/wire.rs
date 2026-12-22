@@ -273,3 +273,64 @@ fn incoming_rejected_controls_cannot_pair_or_mark_ready_or_withdraw() {
     b.ep.withdrawn(checked(&b, &good).unwrap()).unwrap();
     assert!(matches!(b.ep.link, Link::Off));
 }
+
+#[test]
+fn non_ident_marker_is_only_valid_once_at_the_start_of_a_nonempty_user() {
+    let (mut a, mut b) = wire_connected();
+    let line = control_line("blackbbs", &a.send("qualified").unwrap());
+    let marked = line.replace("!u@host", "!~u@host");
+    for address in [
+        "~@host",
+        "~~u@host",
+        "u~@host",
+        "u~s@host",
+        "u@~host",
+        "~u@ho~st",
+        "~u@",
+        "~u@host@extra",
+        "~u!extra@host",
+        "~u @host",
+        "~ü@host",
+    ] {
+        assert!(checked(&b, &line.replace("u@host", address)).is_err());
+    }
+    for bad in [
+        marked.replace("account=blackbbs", "account=vaultbbs"),
+        marked.replace("account=blackbbs", "account=~blackbbs"),
+        marked.replace(":blackbbs!", ":~blackbbs!"),
+        marked.replace(":blackbbs!", ":vaultbbs!"),
+        marked.replace("#shared", "#Shared"),
+        marked.replace(" O 1 ", " S 1 "),
+    ] {
+        assert!(checked(&b, &bad).is_err());
+    }
+    assert!(b.poll().is_err());
+    let input = checked(&b, &marked).unwrap();
+    b.receive(input).unwrap();
+    let delivered = b.poll().unwrap();
+    assert_eq!(
+        (
+            delivered.origin.as_str(),
+            delivered.body.as_str(),
+            delivered.sequence
+        ),
+        ("raven@blackout", "qualified", 1)
+    );
+    let withdrawal = control_line("blackbbs", &a.ep.withdraw(&mut a.board, &a.root).unwrap())
+        .replace("!u@host", "!~user_1.test-b@host");
+    assert!(checked(&b, &withdrawal.replace("!~", "!~~")).is_err());
+    b.ep.withdrawn(checked(&b, &withdrawal).unwrap()).unwrap();
+    assert!(b.send("no fallback").is_err());
+    b.private_only();
+}
+
+#[test]
+fn non_ident_marker_consumes_one_original_prefix_byte() {
+    let b = Node::new(Side::Subscriber);
+    let before = "@account=blackbbs :blackbbs!~u@";
+    let rest = " PRIVMSG #shared :F1 OFFER 0123456789abcdef0123456789abcdef\r\n";
+    let exact = format!("{before}{}{rest}", "h".repeat(127 - before.len()));
+    assert_eq!(exact.find("PRIVMSG"), Some(128));
+    checked(&b, &exact).unwrap();
+    assert!(checked(&b, &exact.replace("~u@", "~uu@")).is_err());
+}
