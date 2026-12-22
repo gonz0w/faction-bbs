@@ -269,6 +269,39 @@ establish [service identity and membership](#identity-before-text) on the
 same connection before trusting a line. The parser is confined to tests.
 It opens no socket and gives members no way to supply IRC frames.
 
+### Synthetic connection gate
+
+[Issue #513](https://github.com/gonz0w/faction-bbs/issues/513) adds an
+offline [connection fixture](../crates/faction-core/src/shared_chat/independent/tests/service/connection.rs)
+around the independent endpoint. Each setup is one complete batch of up to
+64 synthetic replies, including up to eight per roster. The fixture supplies
+a transport verification result.
+It uses the fixed `:s` service prefix for server replies and checks registration,
+capabilities, accounts, reserved nicks, user and channel modes, creation time
+and the exact two-client roster. The subscriber also requires an explicit
+account-tagged invitation. This requirement is stricter than the earlier
+live fixture, which permitted a missing account tag on the invitation.
+
+Only a connection with that complete setup can hand checked F1 control and
+text to its local endpoint. The tests exchange text in both directions after
+separate local consent. A valid-looking standalone line cannot establish
+service authority. Loss of the required service state or connection retires
+held input and pending output. A broken pipe also retires that
+connection. A temporary `WouldBlock` leaves the pending write in place.
+Replacement requires fresh setup and consent. Stale callbacks and replay do
+not resume the old exchange.
+
+Run the five offline connection cases with this command.
+
+```sh
+cargo +1.96.0 test --release --offline --locked -p faction-core --lib service::connection
+```
+
+This fixture sends no credentials and opens no socket. A real adapter must still
+verify the transport and service identity, authenticate credentials, maintain
+the checked roster on the same live connection and schedule bounded I/O. The
+member-facing board service does not yet integrate this adapter.
+
 ### Incoming text and local history
 
 The receiver pins the first accepted handle for the pair, derives the home
