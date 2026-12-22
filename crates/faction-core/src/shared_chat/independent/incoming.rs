@@ -7,6 +7,13 @@ fn invalid() -> Error {
     Error::Invalid("invalid incoming shared line")
 }
 
+fn valid_component(value: &[u8]) -> bool {
+    !value.is_empty()
+        && value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(b))
+}
+
 /// Borrow checked fields; no incoming text is copied before all wire bounds and
 /// existing F1 checks. Only one exact account tag and nick!user@host are admitted.
 pub(super) fn checked<'a>(endpoint: &LocalEndpoint, bytes: &'a [u8]) -> Result<PeerFrame<'a>> {
@@ -35,15 +42,13 @@ pub(super) fn checked<'a>(endpoint: &LocalEndpoint, bytes: &'a [u8]) -> Result<P
         .split_once('!')
         .ok_or_else(invalid)?;
     let (user, host) = address.split_once('@').ok_or_else(invalid)?;
-    // Intentionally narrow synthetic origin grammar, not a general IRC parser.
-    if nick != account
-        || [user, host].iter().any(|part| {
-            part.is_empty()
-                || !part
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        })
-    {
+    // Ergo marks a non-Ident username with one leading tilde. The original
+    // prefix is already counted above. Neither username form grants authority.
+    let valid_user = match user.as_bytes() {
+        [b'~', rest @ ..] => valid_component(rest),
+        plain => valid_component(plain),
+    };
+    if nick != account || !valid_user || !valid_component(host.as_bytes()) {
         return Err(Error::Denied);
     }
     let (channel, payload) = command
