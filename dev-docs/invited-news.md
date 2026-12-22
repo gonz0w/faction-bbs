@@ -148,6 +148,58 @@ uncertain state and require a fresh authorized starting point. Never infer
 backfill permission from a reconnect. Use bounded retries with backoff outside
 the local session. A peer outage must leave reading and writing locally usable.
 
+## Receipt recovery experiment
+
+[Issue #509](https://github.com/gonz0w/faction-bbs/issues/509) tests a
+separate [SQLite receipt ledger](../crates/faction-core/tests/article_recovery/ledger.rs)
+with actual authorized v2 bytes from the local consent API. The test binds one
+synthetic peer, one local board and room, one subscription generation and an
+explicit starting position. This binding is separate from the opaque invitation
+used to produce the article. The article alias does not authenticate its source.
+The experiment recognizes one known local export to reject its reflection.
+
+The [test reader](../crates/faction-core/tests/article_recovery.rs) uses 16-byte
+identifiers filled with hexadecimal CD for the peer, AB for the local board and
+77 for the generation. It expects room 1 and contiguous positions starting at
+41 after an explicit floor of 40. No NNTP number, date or header sets this order.
+The random 32-digit hexadecimal Message-ID prefix must also appear in the
+corresponding author alias at `origin.invalid`. The only group is
+`faction.invited` and the exact Path is `origin.invalid!not-for-mail`.
+A duplicate must match the original position and exact wire bytes.
+
+The ledger retains up to 16 exact articles of at most 4096 bytes and exposes a
+window of four. Reopening preserves duplicate and same-ID conflict decisions.
+Suppressing an entry hides it while retaining its bytes and ID for replay checks.
+Retirement deletes ledger rows. Neither operation guarantees secure erasure.
+Entry 17 is refused. The test keeps the local
+post list and unread state unchanged. It rejects changed bindings, unexpected
+positions, malformed or unsupported articles, unresolved references and file
+markers. It does not exercise reply publication.
+
+Recovery requires a caller-held current checkpoint with the receipt count,
+suppression mask and a fresh revision for each committed change. Count and mask
+alone accepted a different history in an earlier test. The revision catches that
+case only when the caller has an independently current checkpoint. A missing,
+stale or uncertain checkpoint stops recovery. The experiment does not recreate
+the subscription or infer backfill. A subprocess exits after flushing an
+uncommitted page with a rollback journal present. Reopening restores the last
+committed receipt before accepting the next one.
+
+On the host, all five cases passed. A 16-receipt sample held 54,096 wire bytes
+in an 81,920-byte database. The configured page budget is 32 pages of 4096
+bytes, excluding the rollback journal. The measurement covers this sample only.
+
+```sh
+cargo +1.96.0 test --release --offline --locked -p faction-core --test article_recovery -- --nocapture
+```
+
+Keep the design confined to isolated tests. Do not adopt this store for
+member data. An independently durable checkpoint
+source and authenticated contiguous sequencing remain unproved. The integrated
+rehearsal in [#469](https://github.com/gonz0w/faction-bbs/issues/469) also
+needs a qualified authenticated reader, handling of all own exported IDs,
+reply mapping and a member interface.
+
 ## Protocol and reuse decision
 
 [Article syntax](https://www.rfc-editor.org/rfc/rfc5536) is separate from
