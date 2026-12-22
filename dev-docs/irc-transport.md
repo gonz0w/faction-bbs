@@ -234,6 +234,35 @@ verify the peer account, nick, channel and membership, and bind each write
 to the same connection. It must follow TLS retry requirements even when
 ciphertext moves without accepting more plaintext.
 
+### Incoming IRC lines
+
+The [test parser](../crates/faction-core/src/shared_chat/independent/incoming.rs)
+for [#498](https://github.com/gonz0w/faction-bbs/issues/498) checks one complete
+synthetic line at a time. For example, Vault receives
+an offer from Blackout in this form, followed by CRLF.
+
+```text
+@account=blackbbs :blackbbs!u@h PRIVMSG #shared :F1 OFFER 0123456789abcdef0123456789abcdef
+```
+
+The fixture accepts only the server's single, unescaped `account` tag and a
+`nick!user@host` prefix. It limits the user and host fields to ASCII letters,
+digits, dots, underscores and hyphens. The tag and prefix together can use
+128 bytes including both spaces. The command through CRLF can use 384 bytes
+even when the prefix is short. The whole line must fit in 512 bytes.
+
+Controls and text require the configured account, reserved nick and invited
+channel. The endpoint still checks the F1 exchange, direction and local
+authority. A matching local channel name grants no access. The tests pass
+both boards' delayed writes through this check. On withdrawal the receiver
+discards its unread line and stops any partially written reply.
+
+The fixture assumes an authenticated service connection and a checked
+two-board roster. Anyone can type the example above. A live adapter must
+establish [service identity and membership](#identity-before-text) on the
+same connection before trusting a line. The parser is confined to tests.
+It opens no socket and gives members no way to supply IRC frames.
+
 ### Incoming text and local history
 
 The receiver pins the first accepted handle for the pair, derives the home

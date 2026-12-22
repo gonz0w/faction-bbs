@@ -6,6 +6,8 @@ use crate::{Board, ChatLease, Error, Result, Session, request_id};
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
+mod incoming;
+#[cfg(test)]
 mod tests;
 
 /// One operator-approved, immutable mapping. Nicks must equal service accounts.

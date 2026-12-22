@@ -144,11 +144,14 @@ The protocols have separate jobs:
   terminals. Deployed sessions still have local chat only.
   [Two linked ngIRCd servers](dev-docs/invited-irc.md) and
   [two board processes on one private Ergo service](dev-docs/verified-irc.md)
-  demonstrated live exchange in tests. A separate [independent endpoint proof](dev-docs/irc-transport.md#independent-endpoint-proof)
-  uses synthetic authenticated account assertions for one invited channel and one
-  participant per side. Its [test writer](dev-docs/irc-transport.md#delayed-outbound-text)
-  checks that a delayed send stops if the member loses permission.
-  Member sessions require no IRC service.
+  demonstrated live exchange in tests. The separate
+  [independent endpoint proof](dev-docs/irc-transport.md#independent-endpoint-proof)
+  models one invited channel with one participant per board. It checks the
+  sending board's account tag, nickname and channel on
+  [synthetic incoming lines](dev-docs/irc-transport.md#incoming-irc-lines).
+  Its [test writer](dev-docs/irc-transport.md#delayed-outbound-text) stops
+  a delayed send if the member loses permission. Member sessions require no
+  IRC service.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
   validation. A [loopback research fixture](dev-docs/invited-news.md) exchanged
