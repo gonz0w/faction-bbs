@@ -182,3 +182,6 @@ The owner [accepted this per-binding account and admission-only expiry model](ht
 
 
 [Owner CLI host/NetBSD evidence](../dev-docs/evidence/roaming-owner/README.md) records the source-matched command, service, classic and recovery controls, preserved corrections and cleanup.
+
+The [roaming visit fixture](../dev-docs/roaming-visit.md) combines an approved
+visit with a device-local home-mail exchange and records its software limits.
