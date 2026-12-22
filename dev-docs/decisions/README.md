@@ -123,3 +123,5 @@ Use the [decision framework](../research/decision-framework.md) for gate screeni
 - [0081: Durable bounded archive catch-up](0081-durable-mail-archive.md)
 
 - [0082: Locally moderated directory submissions](0082-local-directory-submissions.md).
+
+- [0083. Session-only invited discussion copies](0083-invited-session-retention.md) — alpha.3 retention limits and recovery decision.

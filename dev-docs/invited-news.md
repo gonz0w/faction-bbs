@@ -12,6 +12,15 @@ Dropping the experiment costs no schema change. Once real posts replicate,
 turning off a subscription cannot recall copies. That is the expensive
 decision. Require sysop and author consent before crossing that boundary.
 
+## Alpha.3 retention decision
+
+The [owner's session-only policy](decisions/0083-invited-session-retention.md)
+governs future implementation. Shared copies last only for the current
+session, with at most 16 articles of 4096 bytes each per direction.
+Discard moderated text and reserve its ID until session end. Never recover
+automatically. The experiments below retain different evidence and do
+not implement this policy.
+
 ## What ran
 
 Two [Rust test processes](../crates/faction-core/tests/invited_news.rs)
