@@ -113,3 +113,4 @@ the maintained shared service, with new complete 250-member VM measurements.
 - [0065: CMake bootstrap qualification](0065-cmake-bootstrap-qualification.md) — selected unmodified native CMake profile would generate JavaScript/QtScript during configuration; source-only NO-GO with tool and license closure unresolved.
 
 - [0066: Fresh mail notifications proposal](0066-fresh-mail-notifications-proposal.md) — proposed visit-local checks and safe presentation; no lease, background vault, or automatic cursor policy adopted.
+- [0067: Paired news recovery](0067-paired-news-recovery.md) — why automatic resume remains disabled after uncertain delivery.

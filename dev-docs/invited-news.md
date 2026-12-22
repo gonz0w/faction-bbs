@@ -200,6 +200,14 @@ rehearsal in [#469](https://github.com/gonz0w/faction-bbs/issues/469) also
 needs a qualified authenticated reader, handling of all own exported IDs,
 reply mapping and a member interface.
 
+The [paired-reader recovery decision](research/0067-paired-news-recovery.md)
+finds that the #101 `GROUP` and `ARTICLE 1` fixture cannot authorize a
+contiguous position for a subscription. The #473 aliases do not authenticate
+its generation. The #509 ledger also depends on an independently current
+checkpoint and recognizes only one known local export. Automatic restart with
+the existing paired reader is therefore a no-go. This decision selects no
+replacement protocol or durable store.
+
 ## Protocol and reuse decision
 
 [Article syntax](https://www.rfc-editor.org/rfc/rfc5536) is separate from
