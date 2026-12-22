@@ -351,7 +351,7 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn connect(nick: &str) -> Result<Self, &'static str> {
+    pub fn connect(nick: &str, f1: bool) -> Result<Self, &'static str> {
         if !["blackbbs", "vaultbbs"].contains(&nick) {
             return Err("unknown fixture board");
         }
@@ -376,6 +376,9 @@ impl Client {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        if f1 {
+            command.arg("--f1");
+        }
         for key in ["FACTION_IRC_CERT", "FACTION_IRC_PORT"] {
             command.env(
                 key,
@@ -430,7 +433,7 @@ impl Client {
         client.send(&format!("USER {nick} 0 * :Synthetic board"))?;
         let mut registration = Registration::new(nick);
         for _ in 0..200 {
-            let message = client.read_message()?;
+            let (message, _) = client.read_message()?;
             if client.answer_ping(&message)? {
                 continue;
             }
@@ -473,7 +476,7 @@ impl Client {
         }
     }
 
-    fn read_message(&mut self) -> Result<Message, &'static str> {
+    fn read_message(&mut self) -> Result<(Message, Vec<u8>), &'static str> {
         if self.failed || Instant::now() >= self.deadline {
             self.stop();
             return Err("IRC deadline exhausted");
@@ -489,7 +492,7 @@ impl Client {
         }
         let raw = self.read_line()?;
         match Message::parse(&raw) {
-            Ok(m) => Ok(m),
+            Ok(m) => Ok((m, raw)),
             Err(e) => {
                 self.stop();
                 Err(e)
@@ -532,8 +535,13 @@ impl Client {
     }
 
     pub fn next(&mut self) -> Result<Message, &'static str> {
+        self.next_frame().map(|(message, _)| message)
+    }
+
+    /// Preserve the entire original server frame alongside the parsed message.
+    pub fn next_frame(&mut self) -> Result<(Message, Vec<u8>), &'static str> {
         loop {
-            let message = self.read_message()?;
+            let (message, raw) = self.read_message()?;
             if self.answer_ping(&message)? {
                 continue;
             }
@@ -554,7 +562,7 @@ impl Client {
                 self.stop();
                 return Err("IRC authenticated session changed");
             }
-            return Ok(message);
+            return Ok((message, raw));
         }
     }
 }
@@ -823,8 +831,8 @@ mod contract_tests {
         ] {
             assert!(auth_payload("blackbbs", bad).is_err());
         }
-        assert!(Client::connect("Blackbbs").is_err());
-        assert!(Client::connect("unknown").is_err());
+        assert!(Client::connect("Blackbbs", false).is_err());
+        assert!(Client::connect("unknown", false).is_err());
     }
 }
 

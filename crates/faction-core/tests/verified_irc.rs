@@ -1,4 +1,6 @@
 //! Disposable single-board policy fixtures; the wire harness supplies authenticated origins.
+#[path = "verified_irc/channel.rs"]
+mod channel;
 #[path = "verified_irc/journey.rs"]
 mod journey;
 #[path = "verified_irc/policy.rs"]
