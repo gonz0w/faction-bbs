@@ -91,3 +91,55 @@ fn configured_pair_retires_partial_writes_and_held_text() {
         b.private_only();
     }
 }
+
+#[test]
+fn bounded_setup_noise_never_replaces_proof() {
+    for (side, nick, index) in [(Side::Owner, OWNER, 10), (Side::Subscriber, SUBSCRIBER, 12)] {
+        let mut board = Connection::configured(side, Service::Ergo);
+        let mut batch = fixture(nick, "ergo.test");
+        batch.insert(
+            index,
+            format!(":ergo.test 331 {nick} #shared :No topic\r\n"),
+        );
+        batch.insert(index + 1, ":ergo.test PING :probe\r\n".into());
+        let id = board.open();
+        board.establish(id, true, &batch).unwrap();
+        for extra in [
+            ":ergo.test 331 other #shared :No topic",
+            ":s PING :probe",
+            ":ergo.test PING",
+            ":ergo.test PING a b",
+            ":member!u@h PING :probe",
+        ] {
+            let mut bad = batch.clone();
+            bad.insert(index, format!("{extra}\r\n"));
+            let id = board.open();
+            assert!(board.establish(id, true, &bad).is_err());
+        }
+        for event in [
+            format!(":ergo.test 331 {nick} #shared :No topic\r\n"),
+            ":ergo.test PING :probe\r\n".into(),
+        ] {
+            let mut bad = batch.clone();
+            bad.splice(index..index, std::iter::repeat_n(event, 65));
+            let id = board.open();
+            assert!(board.establish(id, true, &bad).is_err());
+        }
+        batch.remove(index + 2);
+        let id = board.open();
+        assert!(board.establish(id, true, &batch).is_err());
+    }
+}
+
+#[test]
+fn refusal_identifies_only_the_failing_event() {
+    let mut b = Connection::configured(Side::Subscriber, Service::Ergo);
+    let mut setup = fixture(SUBSCRIBER, "ergo.test");
+    setup[10] = ":blackbbs!u@h INVITE vaultbbs #shared\r\n".into();
+    let id = b.open();
+    assert!(b.establish(id, true, &setup).is_err());
+    assert_eq!(b.failure(), Some((11, "INVITE")));
+    let id = b.open();
+    assert!(b.failure().is_none());
+    assert!(b.queue(id, "stale").is_err());
+}

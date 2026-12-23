@@ -246,15 +246,51 @@ unconfigured server prefixes must fail closed. Loss of identity or withdrawal
 retires pending shared input and output. See the fixture and its tests for the
 complete checks.
 
-These offline checks do not change the #517 no-go observation. A separately
-authorized live terminal trial still needs to establish delivery, delayed
-output and fresh consent through the connection gate before the
-[NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).
 The offline fixture opens no socket and does not integrate a board service.
+At #520, the live test client recorded each message before filtering it.
+Its initial roster check permitted a `331` no-topic reply and the client
+could handle a `PING` during setup. The offline gate expected roster replies
+without those extra events. The #517 result did not establish whether either
+event occurred. The later cases below cover these forms without changing that
+historical observation.
 
-One difference remains in the setup sequence. The live test client records
-each message before filtering it. Its initial roster check permits a
-`331` no-topic reply, and the client can handle a `PING` during setup.
-The offline gate expects the roster replies without these extra events.
-Such an interleaving could stop setup even with the right origin. The #517
-result does not establish whether either event occurred.
+## Configured connection and terminal trial
+
+The separately authorized [#524 trial](https://github.com/gonz0w/faction-bbs/issues/524#issuecomment-8004420651)
+ran the pinned private Ergo fixture on macOS ARM64 loopback at source revision
+`b1de541`. Both board processes accepted their unmodified setup through the
+configured connection gate. The runner rejected a wrong TLS hostname and
+invalid synthetic SASL proof. It then drove two real 40-by-18 terminals in
+plain mode and repeated the trial in ANSI mode. Each mode completed two rounds
+with explicit local `JOIN`, peer readiness and qualified text in both
+directions. Each round checked the local private history and a pending write
+after withdrawal. The clients disconnected after withdrawal, then completed
+fresh setup and consent before the next round. A stale write from the first
+round was rejected after reconnection.
+
+The delayed-write case injected a `WouldBlock` result before the fixture sent
+the real line. It does not measure native nonblocking TLS scheduling. Offline
+cases also exercise initial `331` and `PING` replies, wrong origins, malformed
+pings, missing roster proof and the setup bound. They do not show that `331`
+or `PING` appeared during the earlier #517 trial.
+
+The runner closed the loopback listener, reaped the board and service
+processes, and removed temporary state in both modes. A separate process lookup
+found no matching daemon, board or helper, and the trial parent was empty.
+The [issue record](https://github.com/gonz0w/faction-bbs/issues/524#issuecomment-8004420651)
+gives the environment, checks and executable digests. This test does not
+establish a sudden link failure, NetBSD integration or a production service.
+The [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
+remains separate work.
+
+With separate authorization for a fresh isolated trial, use the qualified
+daemon and configuration above and the release core unit-test executable.
+The final commands start disposable board processes and a loopback service.
+
+```sh
+cargo +1.96.0 test --offline --release --locked -p faction-core --lib --no-run
+python3 -B tools/check_verified_irc.py --terminal plain --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+python3 -B tools/check_verified_irc.py --terminal ansi --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+```

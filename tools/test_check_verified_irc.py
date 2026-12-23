@@ -162,3 +162,83 @@ class SetupEvidence(unittest.TestCase):
         for report in (ok, marker, marker + marker + ok, marker.replace(b"tagged", b"other") + ok):
             with self.assertRaises(ValueError):
                 irc.setup_result(report, "vaultbbs")
+
+class TerminalEvidence(unittest.TestCase):
+    def test_terminal_decisions_require_one_bounded_marker_and_success(self):
+        import irc_terminal as terminal
+        ok = b'\ntest result: ok. 1 passed; 0 failed;\n'
+        self.assertEqual(terminal.result(b'PASS524\n' + ok), ('pass',))
+        self.assertEqual(terminal.result(b'REFUSE524 event=12 kind=331\n' + ok), ('refuse', 12, '331'))
+        self.assertEqual(terminal.result(b'PEER524\n' + ok), ('peer',))
+        for marker in (b'', b'PASS524\nPASS524\n', b'REFUSE524 event=0 kind=331\n',
+                       b'REFUSE524 event=66 kind=PING\n', b'REFUSE524 event=2 kind=private\n',
+                       b'REFUSE524 event=2 kind=331 :secret\n', b'PEER524\nPASS524\n'):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                terminal.result(marker + ok)
+        with self.assertRaises(ValueError):
+            terminal.result(b'PASS524\n')
+
+    def test_refusal_releases_both_boards_without_terminal_input(self):
+        import irc_terminal as terminal
+        import tempfile
+        from contextlib import ExitStack
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            paths = [Path(directory) / name for name in irc.NAMES]
+            for path, value in zip(paths, (b'pass', b'refuse')):
+                path.mkdir()
+                (path/'decision').write_bytes(value)
+            with patch.object(terminal, 'Screen') as screen:
+                driver = terminal.Driver(stack, 'plain')
+                self.assertTrue(driver.before_release(4, paths))
+                driver.after_release(4)
+                self.assertTrue(all((path/'abort').is_file() for path in paths))
+                self.assertTrue(all(not s.send.called and not s.wait.called for s in driver.screens.values()))
+
+    def test_terminal_mode_selects_only_the_524_runner(self):
+        import tempfile
+        import irc_terminal as terminal
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory, patch.object(terminal, 'boards') as run:
+            irc.boards(Path(directory), '/fixture', 51400, '/cert', {'blackbbs':'synthetic'}, terminal='ansi')
+            run.assert_called_once_with(Path(directory), '/fixture', 51400, '/cert', {'blackbbs':'synthetic'}, 'ansi')
+
+    def test_successful_rounds_require_fresh_terminal_joins(self):
+        import irc_terminal as terminal
+        from contextlib import ExitStack
+        from unittest.mock import patch, call
+        with ExitStack() as stack, patch.object(terminal, 'Screen', side_effect=[Mock(),Mock()]), patch.object(terminal, 'join') as join, patch.object(terminal, 'step') as step:
+            driver = terminal.Driver(stack, 'ansi')
+            for phase in (4,5,11,12):
+                driver.after_release(phase)
+            self.assertEqual(driver.rounds,2)
+            a,b = driver.screens.values()
+            self.assertEqual(join.call_args_list, [call(a),call(b),call(a),call(b)])
+            self.assertEqual(step.call_args_list[:4], [
+                call(a,b'live owner\n',terminal.SHARED,b'Queued'),
+                call(b,b'live subscriber\n',terminal.SHARED,b'Queued'),
+                call(a,b'/poll\n',terminal.SHARED,b'raven@vault: live subscriber'),
+                call(b,b'/poll\n',terminal.SHARED,b'raven@blackout: live owner')])
+            a.wait.assert_has_calls([call([terminal.LOCAL]),call([terminal.LOCAL])])
+
+    def test_terminal_audit_rejects_missing_or_private_output(self):
+        import irc_terminal as terminal
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        with ExitStack() as stack, patch.object(terminal, 'Screen', side_effect=[Mock(),Mock()]):
+            driver = terminal.Driver(stack, 'plain')
+            driver.rounds = 1
+            a,b = driver.screens.values()
+            a.seen,b.seen = b'raven@vault: live subscriber\r\n', b'raven@blackout: live owner\r\n'
+            driver.audit()
+            saved = a.seen
+            a.seen = b''
+            with self.assertRaises(AssertionError):
+                driver.audit()
+            a.seen = saved
+            for bad in (b'private only', terminal.CLEAR, b'raven@other'):
+                a.seen = b'raven@vault: live subscriber\r\n' + bad
+                with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                    driver.audit()

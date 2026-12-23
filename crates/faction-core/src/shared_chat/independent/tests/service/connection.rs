@@ -284,3 +284,4 @@ fn setup_preserves_server_origin_and_invite_tag() {
 mod live;
 
 mod configured;
+mod trial;

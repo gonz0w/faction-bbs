@@ -1,4 +1,4 @@
-//! One synthetic connection. Only this test module supplies transport results.
+//! One test connection. Only this test module supplies transport results.
 //! Each batch represents replies from one socket, never commands from a member.
 use super::super::{
     channel::*,
@@ -22,23 +22,40 @@ struct Replies<'a> {
 
 impl Replies<'_> {
     fn next(&mut self) -> Check<Message> {
-        let line = self.lines.next().ok_or("incomplete setup")?;
-        let m = Message::parse(line.as_bytes())?;
-        // Require a complete server token chosen before reading the socket.
-        let prefix = match self.service {
-            Service::Synthetic => ":s ",
-            Service::Ergo => ":ergo.test ",
-        };
-        if m.nick.is_none() && !line.starts_with(prefix) && line != "AUTHENTICATE +\r\n" {
-            return Err("unexpected server origin");
+        loop {
+            let line = self.lines.next().ok_or("incomplete setup")?;
+            let m = Message::parse(line.as_bytes())?;
+            // Require a complete server token chosen before reading the socket.
+            let prefix = match self.service {
+                Service::Synthetic => ":s ",
+                Service::Ergo => ":ergo.test ",
+            };
+            if m.nick.is_none() && !line.starts_with(prefix) && line != "AUTHENTICATE +\r\n" {
+                return Err("unexpected server origin");
+            }
+            if m.command != "PING" {
+                return Ok(m);
+            }
+            if m.nick.is_some() || m.params.len() != 1 || m.params[0].is_empty() {
+                return Err("invalid ping");
+            }
         }
-        Ok(m)
     }
 
-    fn names(&mut self, nick: &str, expected: &[&str]) -> Check<()> {
+    fn names(&mut self, nick: &str, expected: &[&str], initial: bool) -> Check<()> {
         let mut roster = Roster::new(nick, expected);
-        for _ in 0..8 {
-            if roster.observe(&self.next()?)? {
+        for index in 0..8 {
+            let m = self.next()?;
+            if initial
+                && index == 0
+                && m.command == "331"
+                && m.nick.is_none()
+                && m.params.len() == 3
+                && m.params[..2] == [nick, CHANNEL]
+            {
+                continue;
+            }
+            if roster.observe(&m)? {
                 return Ok(());
             }
         }
@@ -63,7 +80,7 @@ impl Replies<'_> {
         user_modes(&self.next()?, nick)?;
         if side == Side::Owner {
             joined(&self.next()?, OWNER)?;
-            self.names(OWNER, &[OWNER])?;
+            self.names(OWNER, &[OWNER], true)?;
             let invited = self.next()?;
             if invited.command != "341"
                 || invited.nick.is_some()
@@ -90,11 +107,11 @@ impl Replies<'_> {
                 return Err("unexpected invitation");
             }
             joined(&self.next()?, SUBSCRIBER)?;
-            self.names(nick, &[OWNER, SUBSCRIBER])?;
+            self.names(nick, &[OWNER, SUBSCRIBER], true)?;
         }
         channel_modes(&self.next()?, nick)?;
         creation_time(&self.next()?, nick)?;
-        self.names(nick, &[OWNER, SUBSCRIBER])?;
+        self.names(nick, &[OWNER, SUBSCRIBER], false)?;
         if self.lines.len() != 0 {
             return Err("unexpected trailing setup event");
         }
@@ -116,6 +133,7 @@ pub(super) struct Connection {
     state: State,
     service: Service,
     local: Node,
+    failure: Option<(usize, String)>,
 }
 
 impl Connection {
@@ -128,6 +146,7 @@ impl Connection {
         Self {
             state: State::Closed,
             local,
+            failure: None,
             service,
         }
     }
@@ -137,6 +156,7 @@ impl Connection {
     }
     pub(super) fn open(&mut self) -> Socket {
         self.retire();
+        self.failure = None;
         let mut nonce = [0; 16];
         getrandom::fill(&mut nonce).unwrap();
         let id = Socket(nonce);
@@ -159,15 +179,35 @@ impl Connection {
             return Err("wrong connection or unverified transport");
         }
         self.state = State::Closed;
-        Replies {
+        let mut batch = Replies {
             lines: replies.iter(),
             service: self.service,
+        };
+        if let Err(reason) = batch.verify(self.local.ep.side) {
+            let consumed = replies.len() - batch.lines.len();
+            let index = match reason {
+                "setup bound" => 64,
+                "unexpected trailing setup event" | "incomplete setup" => consumed,
+                _ => consumed.saturating_sub(1),
+            };
+            let kind = replies
+                .get(index)
+                .and_then(|line| Message::parse(line.as_bytes()).ok())
+                .map(|m| m.command)
+                .filter(|s| s.len() <= 16)
+                .unwrap_or_else(|| "UNKNOWN".into());
+            self.failure = Some((index + 1, kind));
+            return Err(reason);
         }
-        .verify(self.local.ep.side)?;
         self.state = State::Active(id);
         Ok(())
     }
-    fn active(&mut self, id: Socket) -> Result<&mut Node> {
+    pub(super) fn failure(&self) -> Option<(usize, &str)> {
+        self.failure
+            .as_ref()
+            .map(|(index, kind)| (*index, kind.as_str()))
+    }
+    pub(super) fn active(&mut self, id: Socket) -> Result<&mut Node> {
         if self.state != State::Active(id) {
             return Err(Error::Denied);
         }
