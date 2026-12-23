@@ -246,7 +246,10 @@ def setup_result(report, name):
     raise ValueError("unknown setup decision")
 
 
-def boards(root, binary, port, cert, accounts, *, f1=False, setup=False):
+def boards(root, binary, port, cert, accounts, *, f1=False, setup=False, terminal=None):
+    if terminal:
+        from irc_terminal import boards as terminal_boards
+        return terminal_boards(root, binary, port, cert, accounts, terminal)
     children = []
     try:
         for name, password in accounts.items():
@@ -324,7 +327,7 @@ def run(args, root):
     final = policy(port)
     config = root / "fixture.yaml"
     cert = root / "fullchain.pem"
-    (root / "OWNED").write_text("517\n" if args.setup else "500\n" if args.f1 else "471\n")
+    (root / "OWNED").write_text("524\n" if args.terminal else "517\n" if args.setup else "500\n" if args.f1 else "471\n")
     (root / "ergo.motd").write_text("Synthetic fixture\n")
     sp.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
             "-subj", "/CN=ergo.test", "-addext", "subjectAltName=DNS:ergo.test",
@@ -349,7 +352,7 @@ def run(args, root):
     config.write_text(rewrite(source.decode(), final))
     with service(root, daemon, port):
         negatives(port, cert)
-        boards(root, binary, port, cert, accounts, f1=args.f1, setup=args.setup)
+        boards(root, binary, port, cert, accounts, f1=args.f1, setup=args.setup, terminal=args.terminal)
     closed_listener(port)
 
 
@@ -365,10 +368,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--setup", action="store_true", help="compare real setup with the offline gate")
     mode.add_argument("--f1", action="store_true", help="run the independent #500 F1 journey")
+    mode.add_argument("--terminal", choices=("plain", "ansi"), help="run the configured terminal journey")
     for flag in ("--daemon", "--config", "--test-binary"):
         parser.add_argument(flag, type=Path, required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="irc517-" if args.setup else "irc500-" if args.f1 else "irc471-") as directory:
+    with tempfile.TemporaryDirectory(prefix="irc524-" if args.terminal else "irc517-" if args.setup else "irc500-" if args.f1 else "irc471-") as directory:
         run(args, Path(directory))
     if Path(directory).exists():
         raise RuntimeError("fixture cleanup failed")

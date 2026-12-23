@@ -351,3 +351,77 @@ fn two_terminals() {
         }
     }
 }
+
+// The live fixture borrows the gate's current node for each command. It
+// must not create a second board or issue its own membership assertions.
+pub(super) struct LivePrompt {
+    prompt: Interaction,
+    tty: File,
+    ansi: bool,
+}
+
+impl LivePrompt {
+    pub(super) fn open() -> Self {
+        let tty = File::options()
+            .read(true)
+            .write(true)
+            .open(env::var("ENDPOINT_PTY").unwrap())
+            .unwrap();
+        assert!(tty.is_terminal());
+        let size = tcgetwinsize(&tty).unwrap();
+        assert_eq!((size.ws_col, size.ws_row), (40, 18));
+        let mut p = Self {
+            prompt: Interaction::new(),
+            tty,
+            ansi: env::var("ENDPOINT_MODE").unwrap() == "ansi",
+        };
+        p.draw("");
+        p
+    }
+
+    fn draw(&mut self, notice: &str) {
+        if self.ansi {
+            self.tty.write_all(b"\x1b[2J\x1b[H").unwrap();
+        }
+        for line in notice.lines() {
+            assert!(line.bytes().all(|b| (32..=126).contains(&b)));
+            for row in line.as_bytes().chunks(39) {
+                self.tty.write_all(row).unwrap();
+                self.tty.write_all(b"\r\n").unwrap();
+            }
+        }
+        if matches!(self.prompt.state, interaction::State::Confirm(_)) {
+            tcdrain(&self.tty).unwrap();
+            tcflush(&self.tty, QueueSelector::IFlush).unwrap();
+        }
+        self.tty
+            .write_all(self.prompt.label().unwrap_or("chat[#shared]> ").as_bytes())
+            .unwrap();
+    }
+
+    pub(super) fn step(&mut self, node: &mut Node) -> Option<WriteKey> {
+        let mut input = String::new();
+        loop {
+            let mut byte = [0];
+            self.tty.read_exact(&mut byte).unwrap();
+            match byte[0] {
+                b'\n' => break,
+                32..=126 if input.len() < 64 => input.push(char::from(byte[0])),
+                _ => panic!("invalid fixture input"),
+            }
+        }
+        match self.prompt.submit(node, &input) {
+            Action::Notice(message) => self.draw(&message),
+            Action::Send(key) => {
+                self.draw("Queued");
+                return Some(key);
+            }
+            Action::Poll => {
+                let line = node.poll().unwrap();
+                self.draw(&format!("{}: {}", line.origin, line.body));
+            }
+            _ => panic!("unexpected live command"),
+        }
+        None
+    }
+}
