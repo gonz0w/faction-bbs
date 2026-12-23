@@ -60,6 +60,46 @@ Run the offline cases with this command.
 cargo +1.96.0 test --release --offline --locked -p faction-core --test article_session
 ```
 
+## Independent endpoint experiment
+
+The [#526 cases](../crates/faction-core/tests/article_session/independent.rs)
+use two disposable boards with separate endpoint state. Each endpoint keeps
+its own export and receipt IDs. The driver passes values between them.
+Each endpoint has access only to its own board, grants and export index. The
+[test endpoint](../crates/faction-core/tests/article_session/endpoint.rs)
+uses the local invitation and author-consent API before releasing each article.
+
+Each handoff includes synthetic assertions for the authenticated transport
+and for the original publication. The assertions cover the sender, recipient,
+room, bilateral invitation generation, position and complete canonical article.
+The receiver checks the next position and its own complete export index before
+display. A changed article under a fresh transport assertion is refused when
+the original-publication assertion still describes the previous article.
+The assertions are supplied by the test and are not an implemented proof or
+wire protocol. This result depends on a trusted publisher and a transport that
+can establish the stated binding.
+
+The cases exercise all 16 exports in each direction, duplicate suppression,
+reflection, hidden copies, conflicts, a seventeenth export, delayed authority
+checks and interrupted work. They also reject a reused sysop approval and old
+traffic after a new invitation, including histories with equal positions.
+The restore case ends the restored endpoint's session and explicitly signals
+link loss to the peer. It does not establish independent restore detection.
+An already delivered copy remains outside the sender's control.
+
+**Retrieval remains off for the current paired NNTP reader.** Its article
+alias and group position cannot establish the current bilateral generation,
+exact authorized publication and contiguous session position. A reader that
+cannot exclude stale or reflected traffic must stop. The test does not select
+an authenticated service, recovery mechanism or member interface, and it does
+not establish NetBSD integration.
+
+Run the independent offline cases with this command.
+
+```sh
+cargo +1.96.0 test --release --offline --locked -p faction-core --test article_session model::independent::
+```
+
 ## What ran
 
 Two [Rust test processes](../crates/faction-core/tests/invited_news.rs)
