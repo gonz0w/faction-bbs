@@ -284,6 +284,9 @@ registration, capabilities, accounts, reserved nicks, user and channel modes,
 creation time and the exact two-client roster. The subscriber also requires an
 invitation with the expected account tag. This requirement is stricter than
 the earlier live fixture, which permitted a missing account tag on the invitation.
+Offline cases accept a correctly addressed initial `331` no-topic reply and
+well-formed server `PING` within the setup bound. Wrong origins, malformed
+pings and missing roster proof still fail closed.
 
 Only a connection with that complete setup can hand checked F1 control and
 text to its local endpoint. The tests exchange text in both directions after
@@ -322,5 +325,8 @@ with `cargo test --locked --release -p faction-core --lib shared_chat::`.
 They exercise state in one process. Deadlines are checked on use. The
 [independent endpoint terminal fixture](invited-live-chat.md#independent-endpoint-terminal-fixture)
 now exercises the shared command routing with synthetic F1 input on two plain
-and ANSI PTYs. It requires explicit local return. Service authentication,
-socket scheduling, idle expiry and delivery remain unproved for this endpoint.
+and ANSI PTYs. It requires explicit local return. A later [loopback terminal
+trial](verified-irc.md#configured-connection-and-terminal-trial) used
+authenticated test connections and delivered text in both directions. Native
+nonblocking TLS scheduling, idle expiry and member-service integration remain
+unproved.
