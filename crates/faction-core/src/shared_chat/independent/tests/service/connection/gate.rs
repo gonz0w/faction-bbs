@@ -9,15 +9,27 @@ use crate::shared_chat::Line;
 
 type Check<T> = std::result::Result<T, &'static str>;
 
-struct Replies<'a>(std::slice::Iter<'a, String>);
+#[derive(Clone, Copy)]
+pub(super) enum Service {
+    Synthetic,
+    Ergo,
+}
+
+struct Replies<'a> {
+    lines: std::slice::Iter<'a, String>,
+    service: Service,
+}
 
 impl Replies<'_> {
     fn next(&mut self) -> Check<Message> {
-        let line = self.0.next().ok_or("incomplete setup")?;
+        let line = self.lines.next().ok_or("incomplete setup")?;
         let m = Message::parse(line.as_bytes())?;
-        // The fixture names its single service 's'. Avoid accepting a
-        // prefixless numeric or a tagged user statement as a server proof.
-        if m.nick.is_none() && !line.starts_with(":s ") && line != "AUTHENTICATE +\r\n" {
+        // Require a complete server token chosen before reading the socket.
+        let prefix = match self.service {
+            Service::Synthetic => ":s ",
+            Service::Ergo => ":ergo.test ",
+        };
+        if m.nick.is_none() && !line.starts_with(prefix) && line != "AUTHENTICATE +\r\n" {
             return Err("unexpected server origin");
         }
         Ok(m)
@@ -34,7 +46,7 @@ impl Replies<'_> {
     }
 
     fn verify(&mut self, side: Side) -> Check<()> {
-        if self.0.len() > 64 {
+        if self.lines.len() > 64 {
             return Err("setup bound");
         }
         let nick = if side == Side::Owner {
@@ -83,7 +95,7 @@ impl Replies<'_> {
         channel_modes(&self.next()?, nick)?;
         creation_time(&self.next()?, nick)?;
         self.names(nick, &[OWNER, SUBSCRIBER])?;
-        if self.0.len() != 0 {
+        if self.lines.len() != 0 {
             return Err("unexpected trailing setup event");
         }
         Ok(())
@@ -102,16 +114,21 @@ enum State {
 
 pub(super) struct Connection {
     state: State,
+    service: Service,
     local: Node,
 }
 
 impl Connection {
     pub(super) fn new(side: Side) -> Self {
+        Self::configured(side, Service::Synthetic)
+    }
+    pub(super) fn configured(side: Side, service: Service) -> Self {
         let mut local = Node::new(side);
         local.grant(true);
         Self {
             state: State::Closed,
             local,
+            service,
         }
     }
     fn retire(&mut self) {
@@ -142,7 +159,11 @@ impl Connection {
             return Err("wrong connection or unverified transport");
         }
         self.state = State::Closed;
-        Replies(replies.iter()).verify(self.local.ep.side)?;
+        Replies {
+            lines: replies.iter(),
+            service: self.service,
+        }
+        .verify(self.local.ep.side)?;
         self.state = State::Active(id);
         Ok(())
     }
@@ -176,6 +197,12 @@ impl Connection {
     pub(super) fn offer(&mut self, id: Socket) -> Result<Outbound> {
         let n = self.active(id)?;
         n.ep.offer(&mut n.board, &n.root)
+    }
+    pub(super) fn withdraw(&mut self, id: Socket) -> Result<Outbound> {
+        let n = self.active(id)?;
+        let notice = n.ep.withdraw(&mut n.board, &n.root)?;
+        self.retire();
+        Ok(notice)
     }
     pub(super) fn consent(&mut self, id: Socket) -> Result<Outbound> {
         let n = self.active(id)?;

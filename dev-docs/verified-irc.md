@@ -213,8 +213,8 @@ synthetic gate requires `:s`. The trial did not rewrite the service events or
 bypass the check. Both endpoints retired before member handoff. This is a
 **no-go** for that gate against this live setup. It establishes no live member
 text, withdrawal or reconnect result for the gate, and does not change the
-separate #504 observation above. Configuring and verifying the exact service
-origin requires separate work.
+separate #504 observation above. The configured-origin fixture below addresses
+the observed prefix difference offline.
 
 The runner checked local private histories, closed the listener, reaped both
 board processes and removed temporary state. An independent process lookup
@@ -231,3 +231,30 @@ cargo +1.96.0 test --offline --release --locked -p faction-core --lib --no-run
 python3 -B tools/check_verified_irc.py --setup --daemon "$BUILD/ergo-darwin" \
   --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
 ```
+
+## Configured origin in the offline connection fixture
+
+The [#520 connection fixture](irc-transport.md#offline-connection-gate)
+selects an exact server origin independently for each connection before
+reading setup replies. It retains the original synthetic `:s` profile and
+adds the pinned private fixture's `:ergo.test` profile. The setup inputs are
+synthetic. A received line cannot select or change its own trusted origin.
+
+The fixture covers setup for both board roles, account-tagged invitation and
+the connection-bound handoff. Missing or wrong invitation accounts and
+unconfigured server prefixes must fail closed. Loss of identity or withdrawal
+retires pending shared input and output. See the fixture and its tests for the
+complete checks.
+
+These offline checks do not change the #517 no-go observation. A separately
+authorized live terminal trial still needs to establish delivery, delayed
+output and fresh consent through the connection gate before the
+[NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469).
+The offline fixture opens no socket and does not integrate a board service.
+
+One difference remains in the setup sequence. The live test client records
+each message before filtering it. Its initial roster check permits a
+`331` no-topic reply, and the client can handle a `PING` during setup.
+The offline gate expects the roster replies without these extra events.
+Such an interleaving could stop setup even with the right origin. The #517
+result does not establish whether either event occurred.

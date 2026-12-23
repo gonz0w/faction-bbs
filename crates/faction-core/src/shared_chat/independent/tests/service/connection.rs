@@ -5,41 +5,45 @@ mod gate;
 use gate::Connection;
 
 fn setup(nick: &str) -> Vec<String> {
+    fixture(nick, "s")
+}
+
+fn fixture(nick: &str, server: &str) -> Vec<String> {
     let mut lines = vec![
-        ":s CAP * LS :sasl=PLAIN account-tag extended-join".into(),
-        format!(":s CAP {nick} ACK :sasl account-tag extended-join"),
+        format!(":{server} CAP * LS :sasl=PLAIN account-tag extended-join"),
+        format!(":{server} CAP {nick} ACK :sasl account-tag extended-join"),
         "AUTHENTICATE +".into(),
-        format!(":s 900 * * {nick} :Logged in"),
-        ":s 903 * :Success".into(),
-        format!(":s 001 {nick} :Welcome"),
-        format!(":s 005 {nick} CASEMAPPING=ascii :supported"),
-        format!(":s 376 {nick} :Done"),
-        format!(":s 221 {nick} +Zi"),
+        format!(":{server} 900 * * {nick} :Logged in"),
+        format!(":{server} 903 * :Success"),
+        format!(":{server} 001 {nick} :Welcome"),
+        format!(":{server} 005 {nick} CASEMAPPING=ascii :supported"),
+        format!(":{server} 376 {nick} :Done"),
+        format!(":{server} 221 {nick} +Zi"),
     ];
     for line in if nick == OWNER {
         [
-            "@account=blackbbs :blackbbs!u@h JOIN #shared blackbbs :BBS",
-            ":s 353 blackbbs @ #shared :@blackbbs",
-            ":s 366 blackbbs #shared :End",
-            ":s 341 blackbbs vaultbbs #shared",
-            "@account=vaultbbs :vaultbbs!u@h JOIN #shared vaultbbs :BBS",
+            "@account=blackbbs :blackbbs!u@h JOIN #shared blackbbs :BBS".into(),
+            format!(":{server} 353 blackbbs @ #shared :@blackbbs"),
+            format!(":{server} 366 blackbbs #shared :End"),
+            format!(":{server} 341 blackbbs vaultbbs #shared"),
+            "@account=vaultbbs :vaultbbs!u@h JOIN #shared vaultbbs :BBS".into(),
         ]
     } else {
         [
-            ":s 473 vaultbbs #shared :Invite only",
-            "@account=blackbbs :blackbbs!u@h INVITE vaultbbs #shared",
-            "@account=vaultbbs :vaultbbs!u@h JOIN #shared vaultbbs :BBS",
-            ":s 353 vaultbbs @ #shared :@blackbbs vaultbbs",
-            ":s 366 vaultbbs #shared :End",
+            format!(":{server} 473 vaultbbs #shared :Invite only"),
+            "@account=blackbbs :blackbbs!u@h INVITE vaultbbs #shared".into(),
+            "@account=vaultbbs :vaultbbs!u@h JOIN #shared vaultbbs :BBS".into(),
+            format!(":{server} 353 vaultbbs @ #shared :@blackbbs vaultbbs"),
+            format!(":{server} 366 vaultbbs #shared :End"),
         ]
     } {
-        lines.push(line.into());
+        lines.push(line);
     }
     lines.extend([
-        format!(":s 324 {nick} #shared +Cinst"),
-        format!(":s 329 {nick} #shared 1000"),
-        format!(":s 353 {nick} @ #shared :@blackbbs vaultbbs"),
-        format!(":s 366 {nick} #shared :End"),
+        format!(":{server} 324 {nick} #shared +Cinst"),
+        format!(":{server} 329 {nick} #shared 1000"),
+        format!(":{server} 353 {nick} @ #shared :@blackbbs vaultbbs"),
+        format!(":{server} 366 {nick} #shared :End"),
     ]);
     lines.into_iter().map(|s| format!("{s}\r\n")).collect()
 }
@@ -118,17 +122,21 @@ fn incomplete_or_changed_proofs_never_establish_a_connection() {
 use gate::Socket;
 use wire::{control_line, server_line};
 
-fn establish(c: &mut Connection, nick: &str) -> Socket {
+fn establish(c: &mut Connection, nick: &str, server: &str) -> Socket {
     let id = c.open();
     assert!(c.queue(id, "not registered").is_err());
-    c.establish(id, true, &setup(nick)).unwrap();
+    c.establish(id, true, &fixture(nick, server)).unwrap();
     assert!(c.queue(id, "no fresh pairing").is_err());
     id
 }
 
 fn exchange(a: &mut Connection, b: &mut Connection) -> (Socket, Socket) {
-    let x = establish(a, OWNER);
-    let y = establish(b, SUBSCRIBER);
+    pair(a, b, "s")
+}
+
+fn pair(a: &mut Connection, b: &mut Connection, server: &str) -> (Socket, Socket) {
+    let x = establish(a, OWNER, server);
+    let y = establish(b, SUBSCRIBER, server);
     let offer = a.offer(x).unwrap();
     let accept = b
         .incoming(y, &control_line(OWNER, &offer))
@@ -274,3 +282,5 @@ fn setup_preserves_server_origin_and_invite_tag() {
     assert_eq!(live::invitation(&batch), None);
 }
 mod live;
+
+mod configured;
