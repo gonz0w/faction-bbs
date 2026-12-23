@@ -18,8 +18,47 @@ The [owner's session-only policy](decisions/0083-invited-session-retention.md)
 governs future implementation. Shared copies last only for the current
 session, with at most 16 articles of 4096 bytes each per direction.
 Discard moderated text and reserve its ID until session end. Never recover
-automatically. The experiments below retain different evidence and do
-not implement this policy.
+automatically. The session experiment below tests this policy with synthetic
+session authority. The earlier receipt experiment retains different evidence
+and is excluded from the alpha.3 member path.
+
+## Session-only receipt experiment
+
+The [#522 tests](../crates/faction-core/tests/article_session.rs) exercise
+two disposable boards using the local invitation and author-consent API.
+The [in-memory adapter](../crates/faction-core/tests/article_session/model.rs)
+uses one trusted synthetic session for both boards. It records each export
+ID before handoff, checks the canonical wire size and asks the publisher to
+revalidate consent before accepting the article. Each direction has 16 slots.
+An exact retry does not create another display, and returning local export IDs
+are rejected. The adapter refuses an unknown position before testing for a
+reflection, and rejects old wire bytes offered at a new position. The test
+removes shared text on suppression or expiry but reserves the ID until the
+session ends. Expiry is an explicit test event, not a timer measurement.
+The local hold and withdrawal APIs stop pending publication. A copy already
+delivered cannot be recalled by the sender.
+
+The tests exercise missing and unexpected positions, changed bytes, the
+seventeenth export, interruption, and removal from either side. They use local
+board snapshots to restore one board or both after ending the session. A new
+session requires both approvals and fresh author consent for later posts.
+Old-session frames are refused. Local posts and unread state stay separate
+from the shared copies in the checked case. The owned temporary fixture is
+removed at the end of each test.
+
+These checks depend on a single in-process controller that knows both sides'
+complete export index, sender, generation and ordering. A real authenticated
+reader and publisher must establish those facts independently and rule out
+stale or reflected traffic before sharing. An article alias alone cannot do
+that. The fixture does not establish authenticated NNTP, durable recovery,
+member screens, reply mapping or deployment readiness. Removal and exit drop
+session state, but cannot erase copies outside the session.
+
+Run the offline cases with this command.
+
+```sh
+cargo +1.96.0 test --release --offline --locked -p faction-core --test article_session
+```
 
 ## What ran
 
