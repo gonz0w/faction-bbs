@@ -269,18 +269,21 @@ establish [service identity and membership](#identity-before-text) on the
 same connection before trusting a line. The parser is confined to tests.
 It opens no socket and gives members no way to supply IRC frames.
 
-### Synthetic connection gate
+### Offline connection gate
 
 [Issue #513](https://github.com/gonz0w/faction-bbs/issues/513) adds an
 offline [connection fixture](../crates/faction-core/src/shared_chat/independent/tests/service/connection.rs)
 around the independent endpoint. Each setup is one complete batch of up to
 64 synthetic replies, including up to eight per roster. The fixture supplies
 a transport verification result.
-It uses the fixed `:s` service prefix for server replies and checks registration,
-capabilities, accounts, reserved nicks, user and channel modes, creation time
-and the exact two-client roster. The subscriber also requires an explicit
-account-tagged invitation. This requirement is stricter than the earlier
-live fixture, which permitted a missing account tag on the invitation.
+The original profile uses the fixed `:s` service prefix for server replies.
+The [configured-origin fixture](https://github.com/gonz0w/faction-bbs/issues/520)
+also selects `:ergo.test` for a connection before inspecting its replies. It
+does not learn the server name from a received line. Both profiles check
+registration, capabilities, accounts, reserved nicks, user and channel modes,
+creation time and the exact two-client roster. The subscriber also requires an
+invitation with the expected account tag. This requirement is stricter than
+the earlier live fixture, which permitted a missing account tag on the invitation.
 
 Only a connection with that complete setup can hand checked F1 control and
 text to its local endpoint. The tests exchange text in both directions after
@@ -291,7 +294,7 @@ connection. A temporary `WouldBlock` leaves the pending write in place.
 Replacement requires fresh setup and consent. Stale callbacks and replay do
 not resume the old exchange.
 
-Run the five offline connection cases with this command.
+Run the offline connection cases with this command.
 
 ```sh
 cargo +1.96.0 test --release --offline --locked -p faction-core --lib service::connection
