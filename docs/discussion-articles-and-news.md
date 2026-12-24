@@ -25,6 +25,14 @@ prompt or network service yet. See the [technical boundaries](../dev-docs/invite
 
 ## Selected rules for alpha.3
 
+The [paired publisher decision](../dev-docs/decisions/0084-paired-publisher-trust.md)
+allows a reader to rely on one explicitly approved peer. That peer must
+confirm it rechecked local authorship and consent for the exact article,
+destination, invitation and position. A dishonest or mistaken peer can
+misstate that claim. Stop sharing if any evidence is missing or history
+is uncertain. Retrieval remains disabled until the publisher and reader
+can enforce these rules and pass verification.
+
 The owner selected session-only invited sharing for alpha.3. Before an author
 agrees to share a post, the preview must show the destination, the exact text
 and disclosed headers, and explain that both operators can read it. Recipients
