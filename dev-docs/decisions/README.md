@@ -125,3 +125,5 @@ Use the [decision framework](../research/decision-framework.md) for gate screeni
 - [0082: Locally moderated directory submissions](0082-local-directory-submissions.md).
 
 - [0083. Session-only invited discussion copies](0083-invited-session-retention.md) — alpha.3 retention limits and recovery decision.
+
+- [0084. Paired publisher trust for invited articles](0084-paired-publisher-trust.md) — alpha.3 pair-only publication trust and retrieval gate.

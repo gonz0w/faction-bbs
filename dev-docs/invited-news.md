@@ -102,6 +102,11 @@ cargo +1.96.0 test --release --offline --locked -p faction-core --test article_s
 
 ## Publication evidence for a private pull
 
+The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
+accepts reliance on the explicitly paired publisher for the current pair.
+It preserves the evidence and stop rules below. The current reader still
+cannot provide them, so retrieval remains disabled pending verified work.
+
 The [#530 review](https://github.com/gonz0w/faction-bbs/issues/530) finds
 that the current paired-reader fixture cannot establish the evidence required
 by the [session policy](decisions/0083-invited-session-retention.md). Keep
