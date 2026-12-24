@@ -279,3 +279,5 @@ impl Connection {
         assert!(self.state == State::Closed && matches!(self.local.ep.link, Link::Off));
     }
 }
+
+mod sweep;
