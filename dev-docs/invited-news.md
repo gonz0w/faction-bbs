@@ -100,6 +100,84 @@ Run the independent offline cases with this command.
 cargo +1.96.0 test --release --offline --locked -p faction-core --test article_session model::independent::
 ```
 
+## Publication evidence for a private pull
+
+The [#530 review](https://github.com/gonz0w/faction-bbs/issues/530) finds
+that the current paired-reader fixture cannot establish the evidence required
+by the [session policy](decisions/0083-invited-session-retention.md). Keep
+retrieval off. The fixture proves a bounded read-only exchange over mutually
+authenticated TLS, but its `GROUP` and `ARTICLE` responses do not carry the
+current bilateral invitation, a session sequence or evidence that the
+publisher released those exact bytes for that sequence. The [#526 endpoint
+tests](../crates/faction-core/tests/article_session/independent.rs) supply
+those facts as synthetic assertions. They do not provide an NNTP mechanism.
+
+### Sources of authority
+
+| Fact | Actual source and remaining gap |
+| --- | --- |
+| Board pair and direction | Each sysop selects a peer. The [fixture TLS setup](../tools/check_invited_news.py) authenticates the two test certificates. A real connection must bind the authenticated peer and the configured direction to the current pair. The peer certificate supplies no evidence of the author's consent to a particular article. |
+| Room and invitation | Each local [invitation](../crates/faction-core/src/article_consent.rs) binds one room and peer and takes a floor for future posts. The local API holds its own opaque generation. The fixture does not establish a bilateral generation agreed by both sysops or bind that generation to a pull. |
+| Publication and exact bytes | The publisher's `preview_article`, `consent_article` and `invited_article` recheck the author, destination, local approval, moderation, generation and exact preview before handing off bytes. A remote reader cannot inspect that private grant. The fixture serves an article without a receiver-verifiable assertion that this recheck authorized the current handoff. |
+| Next session position | The [#526 test endpoint](../crates/faction-core/tests/article_session/endpoint.rs) assigns a bounded sequence and supplies it with the synthetic publication assertion. The current NNTP fixture has no such session sequence or independent receipt continuity. |
+| Article identity and canonical bytes | The codec checks the canonical article, while Message-ID identifies an article for matching. Neither proves the present author's approval, destination, invitation or original publication. The receiver must check the complete bytes, size and its own export IDs before display. |
+
+[RFC 3977 section 6.1.1](https://www.rfc-editor.org/rfc/rfc3977.html#section-6.1.1)
+defines `GROUP` results as water marks and an estimated count. Articles may be
+removed and the group may change after selection. Its
+[section 6.2.1](https://www.rfc-editor.org/rfc/rfc3977.html#section-6.2.1)
+defines retrieval by number or Message-ID. Those responses do not establish
+Faction's session continuity. [RFC 5536 section 3.1.3](https://www.rfc-editor.org/rfc/rfc5536.html#section-3.1.3)
+defines Message-ID as an identifier. [RFC 4642 section 1](https://www.rfc-editor.org/rfc/rfc4642.html#section-1)
+describes link protection and the distinction between immediate TLS and
+STARTTLS. The fixture uses immediate TLS with mutual authentication. None of these facts alone supplies the
+publication assertion required here.
+
+### Required handling of uncertainty
+
+A future reader must handle these events as shown below. The [paired-reader analysis](research/0067-paired-news-recovery.md)
+and #526 cases describe the observed gaps and synthetic checks.
+
+| Event | Required result |
+| --- | --- |
+| Fresh pull | Accept only after both sysops approve the current pair, room and invitation. Verify the authenticated direction, exact next session position, complete original-publication assertion and canonical bytes. Record the local export ID before release and check the receiver's complete local export index before display. If the publisher cannot establish original publication, stop sharing. |
+| Old article on a new connection | A newly authenticated channel cannot turn old bytes into a fresh publication. Refuse bytes without an assertion bound to this invitation and exact position, and stop on uncertain origin or history. |
+| Missing position | Stop on a gap. Do not infer a private post, skip ahead, backfill or advance a local position from a group range. |
+| Duplicate or conflict | Suppress an exact retry without another display or slot. Reject conflicting bytes under an existing ID. After a copy is hidden, retain its ID until session end and refuse reuse. |
+| Reflection after removal | Removal clears the old session's IDs and copies. A later invitation needs independently established fresh origin and generation. If the reader cannot exclude an old or reflected article after that deletion, keep retrieval off. |
+| Interrupted handoff | Discard pending work when continuity or delivery is uncertain. Do not guess whether a partially sent article was accepted. Both sysops must approve a fresh invitation for future posts and the author must give fresh consent. |
+| Withdrawal or moderation | Recheck the grant at handoff and stop further serving after withdrawal. Discard locally moderated shared text and keep the ID reserved for the session. A publisher cannot recall a copy already delivered. |
+| Restore | End the session on either board's restore or uncertain history. Discard shared state and reject old traffic. Require fresh bilateral approval and author consent for future posts only. A peer needs a reliable loss signal because restoring both histories cannot prove continuity. |
+
+The distinction is visible in the [reader fixture](../tools/check_invited_news.py).
+Both the initial transfer and the replay select the same one-article group
+and retrieve article 1 on separate connections. The harness compares the
+result with the sender's known bytes. An independent reader has no such
+reference. Two histories can have the same response even if one publisher
+has since withdrawn consent.
+
+The [independent cases](../crates/faction-core/tests/article_session/independent.rs)
+isolate the missing evidence. `identical_positions_do_not_establish_history`
+changes the generation at the same position. The substitution case
+`original_publication_proof_cannot_follow_substituted_bytes` changes the
+transport assertion while retaining the original publication evidence.
+`local_authority_is_rechecked_after_a_delay` removes approval before release.
+The restore case supplies a loss notification that the reader cannot infer
+from the group count.
+
+The smallest candidate for later evaluation is a session-only publisher and
+reader boundary that can establish the pair, room, bilateral generation,
+direction, next position and exact authorized article together. The publisher
+would recheck the existing local grant immediately before release and provide
+an authenticated assertion of original publication. The reader would maintain
+its own bounded in-memory export and receipt IDs and stop whenever that
+assertion or continuity is unavailable. This relies on a trusted publisher and
+a transport that binds the assertion to the configured peer. A malicious or
+mistaken publisher could misstate an article's origin. The proposal does not
+select an encoding, NNTP extension, signature scheme or service, and it does
+not authorize a durable checkpoint. Its feasibility, independent loss
+signalling and behavior after deletion of prior-session IDs remain unproved.
+
 ## What ran
 
 Two [Rust test processes](../crates/faction-core/tests/invited_news.rs)
