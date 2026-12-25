@@ -69,15 +69,15 @@ Each endpoint has access only to its own board, grants and export index. The
 [test endpoint](../crates/faction-core/tests/article_session/endpoint.rs)
 uses the local invitation and author-consent API before releasing each article.
 
-Each handoff includes synthetic assertions for the authenticated transport
-and for the original publication. The assertions cover the sender, recipient,
-room, bilateral invitation generation, position and complete canonical article.
-The receiver checks the next position and its own complete export index before
-display. A changed article under a fresh transport assertion is refused when
-the original-publication assertion still describes the previous article.
-The assertions are supplied by the test and are not an implemented proof or
-wire protocol. This result depends on a trusted publisher and a transport that
-can establish the stated binding.
+The original #526 handoff included synthetic assertions for the authenticated
+transport and for the original publication. The assertions covered the sender,
+recipient, room, bilateral invitation generation, position and complete
+canonical article.
+The receiver checked the next position and its own complete export index
+before display. A changed article under a fresh transport assertion was
+refused when the original-publication assertion still described the previous
+article. Both assertions were supplied by the test. The subsequent #535
+handoff replaces the synthetic publication assertion as described below.
 
 The cases exercise all 16 exports in each direction, duplicate suppression,
 reflection, hidden copies, conflicts, a seventeenth export, delayed authority
@@ -100,6 +100,27 @@ Run the independent offline cases with this command.
 cargo +1.96.0 test --release --offline --locked -p faction-core --test article_session model::independent::
 ```
 
+## Publisher handoff experiment
+
+The [#535 offline publisher](../crates/faction-core/tests/article_session/publisher.rs)
+constructs an immutable publication only after the local
+[`invited_article`](../crates/faction-core/src/article_consent.rs) check
+revalidates authorization. It records the export ID before handing off the
+canonical article and its pair, room, direction, generation and position.
+The independent [reader endpoint](../crates/faction-core/tests/article_session/endpoint.rs)
+compares that publication with the received record, synthetic transport facts,
+its independently approved generation and its own export and receipt indexes.
+The [cases](../crates/faction-core/tests/article_session/independent.rs)
+include prior-session article substitution after removal, delayed authority loss,
+replay and equal-position histories.
+
+The experiment supplies peer authentication and loss notification as test
+events. It does not implement authenticated transport, independent restore
+detection or member retrieval. A dishonest or mistaken paired publisher can
+misstate the article's origin or consent. The owner accepted that risk for
+the approved pair under [ADR 0084](decisions/0084-paired-publisher-trust.md).
+Keep retrieval off if the current evidence or history is uncertain.
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
@@ -114,8 +135,9 @@ retrieval off. The fixture proves a bounded read-only exchange over mutually
 authenticated TLS, but its `GROUP` and `ARTICLE` responses do not carry the
 current bilateral invitation, a session sequence or evidence that the
 publisher released those exact bytes for that sequence. The [#526 endpoint
-tests](../crates/faction-core/tests/article_session/independent.rs) supply
-those facts as synthetic assertions. They do not provide an NNTP mechanism.
+tests](../crates/faction-core/tests/article_session/independent.rs) originally
+supplied those facts as synthetic assertions. The later offline handoff
+rechecks local authority, but does not provide an NNTP mechanism.
 
 ### Sources of authority
 
@@ -124,7 +146,7 @@ those facts as synthetic assertions. They do not provide an NNTP mechanism.
 | Board pair and direction | Each sysop selects a peer. The [fixture TLS setup](../tools/check_invited_news.py) authenticates the two test certificates. A real connection must bind the authenticated peer and the configured direction to the current pair. The peer certificate supplies no evidence of the author's consent to a particular article. |
 | Room and invitation | Each local [invitation](../crates/faction-core/src/article_consent.rs) binds one room and peer and takes a floor for future posts. The local API holds its own opaque generation. The fixture does not establish a bilateral generation agreed by both sysops or bind that generation to a pull. |
 | Publication and exact bytes | The publisher's `preview_article`, `consent_article` and `invited_article` recheck the author, destination, local approval, moderation, generation and exact preview before handing off bytes. A remote reader cannot inspect that private grant. The fixture serves an article without a receiver-verifiable assertion that this recheck authorized the current handoff. |
-| Next session position | The [#526 test endpoint](../crates/faction-core/tests/article_session/endpoint.rs) assigns a bounded sequence and supplies it with the synthetic publication assertion. The current NNTP fixture has no such session sequence or independent receipt continuity. |
+| Next session position | The [test endpoint](../crates/faction-core/tests/article_session/endpoint.rs) assigns a bounded sequence and checks it against the publisher handoff. The current NNTP fixture has no such session sequence or independent receipt continuity. |
 | Article identity and canonical bytes | The codec checks the canonical article, while Message-ID identifies an article for matching. Neither proves the present author's approval, destination, invitation or original publication. The receiver must check the complete bytes, size and its own export IDs before display. |
 
 [RFC 3977 section 6.1.1](https://www.rfc-editor.org/rfc/rfc3977.html#section-6.1.1)
@@ -170,18 +192,12 @@ transport assertion while retaining the original publication evidence.
 The restore case supplies a loss notification that the reader cannot infer
 from the group count.
 
-The smallest candidate for later evaluation is a session-only publisher and
-reader boundary that can establish the pair, room, bilateral generation,
-direction, next position and exact authorized article together. The publisher
-would recheck the existing local grant immediately before release and provide
-an authenticated assertion of original publication. The reader would maintain
-its own bounded in-memory export and receipt IDs and stop whenever that
-assertion or continuity is unavailable. This relies on a trusted publisher and
-a transport that binds the assertion to the configured peer. A malicious or
-mistaken publisher could misstate an article's origin. The proposal does not
-select an encoding, NNTP extension, signature scheme or service, and it does
-not authorize a durable checkpoint. Its feasibility, independent loss
-signalling and behavior after deletion of prior-session IDs remain unproved.
+The offline publisher and reader exercise this boundary with a trusted
+publisher and synthetic transport facts. A real transport must bind the
+publication to the configured authenticated peer and report loss to both
+endpoints. The experiment selects no encoding, NNTP extension, signature
+scheme, service or durable checkpoint. Independent loss signalling and
+network behavior after deletion of prior-session IDs remain unproved.
 
 ## What ran
 

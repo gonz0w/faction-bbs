@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 mod frame;
 pub mod independent;
+pub mod sweep;
 
 const POLICIES: usize = 256;
 

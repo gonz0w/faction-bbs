@@ -67,10 +67,20 @@ fn both_local_indexes_cover_every_export_even_after_suppression() {
             if i < 2 {
                 assert_eq!(endpoint.read(incoming), Ok(Reserved));
             }
-            let reflected = incoming.with_authenticated_wire(&own.record.wire);
-            assert_eq!(endpoint.read(&reflected), Ok(Reflected));
+            assert!(endpoint.exported(&own.record.wire));
+            assert!(!endpoint.exported(&incoming.record.wire));
         }
         assert_eq!(endpoint.visible().len(), 14);
+        // A conflicting proof ends the session even for the withdrawn ID.
+        let (left, right) = &sent[2];
+        let (own, incoming) = if side == A {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let reflected = incoming.with_authenticated_wire(&own.record.wire);
+        assert_eq!(endpoint.read(&reflected), Err(Stop));
+        assert!(endpoint.off());
     }
 }
 
@@ -205,6 +215,90 @@ fn original_publication_proof_cannot_follow_substituted_bytes() {
     // the substituted bytes for this pair and position.
     let replay = current.with_authenticated_wire(&old.record.wire);
     assert_eq!(a.read(&replay), Err(Stop));
+    assert!(a.off());
+}
+
+#[test]
+fn repeated_transport_claim_cannot_mint_a_new_publication() {
+    let (mut a, mut b, _dir) = boards();
+    connect(&mut a, &mut b);
+    let old = a.publish("returning after removal");
+    a.stop();
+    b.stop();
+    connect(&mut a, &mut b);
+    let current = b.publish("authorized instead");
+    let replay = current
+        .with_authenticated_wire(&old.record.wire)
+        .conflicting_claim();
+    assert_eq!(a.read(&replay), Err(Stop));
+    assert!(a.off());
+}
+
+#[test]
+fn publisher_rechecks_withdrawal_and_moderation_before_handoff() {
+    let (mut a, mut b, _dir) = boards();
+    for moderate in [false, true] {
+        connect(&mut a, &mut b);
+        let post = a.site.post("held pending handoff");
+        let local = a.site.local();
+        assert!(a.stage(post));
+        if moderate {
+            a.moderate_at_source(post);
+        } else {
+            a.withdraw_at_source(post);
+        }
+        assert_eq!(a.exports(), 0);
+        assert!(matches!(a.release(), Err(Stop)));
+        assert!(a.off());
+        assert!(b.visible().is_empty());
+        // Sharing never advances local unread state or alters local posts.
+        assert_eq!(a.site.local(), local);
+        b.stop();
+    }
+}
+
+#[test]
+fn transport_reassertion_cannot_change_any_publication_binding() {
+    let (mut a, mut b, _dir) = boards();
+    for fault in 0..6 {
+        connect(&mut a, &mut b);
+        let mut packet = a.publish("exact publication");
+        match fault {
+            0 => packet.record.sender = PEERS[B],
+            1 => packet.record.recipient = PEERS[A],
+            2 => packet.record.room = 2,
+            3 => packet.record.position = Some(2),
+            4 => packet.record.wire = changed(&packet.record.wire),
+            _ => packet = packet.without_origin(),
+        }
+        assert_eq!(b.read(&packet.conflicting_claim()), Err(Stop));
+        assert!(b.off());
+        a.stop();
+    }
+}
+
+#[test]
+fn conflicting_proof_stops_even_on_a_known_local_export() {
+    let (mut a, mut b, _dir) = boards();
+    connect(&mut a, &mut b);
+    let own = a.publish("local article");
+    let other = b.publish("different article");
+    let reflected = other.with_authenticated_wire(&own.record.wire);
+    assert_eq!(a.read(&reflected), Err(Stop));
+    assert!(a.off());
+    assert_eq!(a.read(&other), Err(Stop));
+}
+
+#[test]
+fn even_a_reflected_export_requires_publication_evidence() {
+    let (mut a, mut b, _dir) = boards();
+    connect(&mut a, &mut b);
+    let own = a.publish("reserved local export");
+    let incoming = b.publish("peer publication");
+    let reflected = incoming
+        .with_authenticated_wire(&own.record.wire)
+        .without_origin();
+    assert_eq!(a.read(&reflected), Err(Stop));
     assert!(a.off());
 }
 

@@ -312,8 +312,10 @@ member-facing board service does not yet integrate this adapter.
 
 The [#529 scheduling fixture](../crates/faction-core/src/shared_chat/independent/tests/service/connection/gate/sweep.rs)
 uses the connection gate and real local board leases with controlled readiness
-events. It models the service's 16-unit sweep and allows at most one remote
-operation per sweep. A local lease submits a message on each sweep while a
+events. The fixture and the service use the same
+[#532 sweep budget](../crates/faction-core/src/shared_chat/sweep.rs). It
+allows at most one injected remote operation within the 16-unit sweep. A
+local lease submits a message on each sweep while a
 shared write makes partial progress and then returns `WouldBlock`. The test
 checks that retries use the remaining bytes and that local messages remain
 available after loss.
@@ -327,18 +329,20 @@ text can be delivered. The idle case uses a controlled clock to model a probe
 after 30 seconds and a matching response within eight seconds. It checks late
 and stale responses, but does not serialize a PING or PONG.
 
-This fixture copies the work-budget shape for testing. The service's private
-[`run` loop](../crates/faction-service/src/main.rs) does not expose an IRC
-scheduling hook. The earlier [#489 socket experiment](../tools/irc_tls_probe/socket/tests.rs)
-tested native TLS separately. Combining these results does not establish native
-TLS retry behavior, actual readiness scheduling or service integration. Keep
-the member-facing link disabled until those boundaries are implemented and
-verified under the service limits.
+The service's private [`run` loop](../crates/faction-service/src/main.rs)
+uses this budget for local work and keeps the link disabled. The injected slot
+is exercised offline. The earlier
+[#489 socket experiment](../tools/irc_tls_probe/socket/tests.rs) tested native
+TLS separately. Combining these results does not establish native TLS retry
+behavior, authenticated connection handling or actual link readiness
+scheduling in the service. Keep the member-facing link disabled until those
+boundaries are implemented and verified under the service limits.
 
 Run the offline scheduling cases with this command.
 
 ```sh
 cargo +1.96.0 test --release --offline --locked -p faction-core --lib gate::sweep
+cargo +1.96.0 test --release --offline --locked -p faction-service --bin faction-service dispatch_tests
 ```
 
 ### Incoming text and local history
