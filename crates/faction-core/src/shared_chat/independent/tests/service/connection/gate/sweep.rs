@@ -12,7 +12,7 @@ fn quiet_write_expiry_also_closes_the_verified_socket() {
     let key = a.queue(x, "pending").unwrap();
     a.local.age_write();
     assert!(
-        Sweep::new()
+        Sweep::default()
             .remote(&mut a, x, &key, PollFlags::empty(), |_| panic!("quiet"))
             .is_err()
     );
@@ -41,7 +41,7 @@ fn local_work_survives_a_stalled_partial_line_and_abrupt_loss() {
         let mut suffix = Vec::new();
         let mut calls = 0;
         for turn in 1..=6 {
-            let mut sweep = Sweep::new();
+            let mut sweep = Sweep::default();
             let flags = match turn {
                 4 => PollFlags::IN,
                 6 => loss,
@@ -61,7 +61,7 @@ fn local_work_survives_a_stalled_partial_line_and_abrupt_loss() {
                 Err(std::io::ErrorKind::WouldBlock.into())
             });
             assert_eq!(result.is_err(), turn == 6);
-            assert_eq!(sweep.remaining, 15);
+            assert_eq!(sweep.remaining(), 15);
             assert!(
                 sweep
                     .remote(&mut a, x, &key, PollFlags::OUT, |_| panic!(
@@ -69,9 +69,9 @@ fn local_work_survives_a_stalled_partial_line_and_abrupt_loss() {
                     ))
                     .is_err()
             );
-            assert_eq!(sweep.remaining, 15);
+            assert_eq!(sweep.remaining(), 15);
             sweep.local(&mut a.local.board, &lease, turn);
-            assert_eq!(sweep.remaining, 14);
+            assert_eq!(sweep.remaining(), 14);
         }
         assert_eq!(calls, 4);
         a.assert_retired();
@@ -87,12 +87,12 @@ fn local_work_survives_a_stalled_partial_line_and_abrupt_loss() {
         let (fresh, peer) = pair(&mut a, &mut b, "ergo.test");
         assert!(a.display(fresh).is_err());
         assert!(
-            Sweep::new()
+            Sweep::default()
                 .remote(&mut a, x, &key, PollFlags::HUP, |_| panic!("old socket"))
                 .is_err()
         );
         assert!(
-            Sweep::new()
+            Sweep::default()
                 .remote(&mut a, fresh, &key, PollFlags::OUT, |_| panic!("old key"))
                 .is_err()
         );
@@ -113,7 +113,7 @@ fn quiet_sweep_rechecks_authority_before_readiness_returns() {
     let key = a.queue(x, "pending").unwrap();
     a.local.board.chat_close(&a.local.lease).unwrap();
     assert!(
-        Sweep::new()
+        Sweep::default()
             .remote(&mut a, x, &key, PollFlags::empty(), |_| panic!("quiet"))
             .is_err()
     );
@@ -122,30 +122,9 @@ fn quiet_sweep_rechecks_authority_before_readiness_returns() {
 
 use rustix::event::PollFlags;
 
-// Mirror the service's work counter. The service loop itself is private
-// to its binary. Reserve at most one turn for the existing Core writer.
-struct Sweep {
-    remaining: usize,
-    remote_used: bool,
-}
+use crate::shared_chat::sweep::Sweep;
 
 impl Sweep {
-    fn new() -> Self {
-        Self {
-            remaining: 16,
-            remote_used: false,
-        }
-    }
-
-    fn reserve(&mut self) -> Result<()> {
-        if self.remote_used || self.remaining == 0 {
-            return Err(Error::Busy);
-        }
-        self.remote_used = true;
-        self.remaining -= 1;
-        Ok(())
-    }
-
     fn remote(
         &mut self,
         connection: &mut Connection,
@@ -154,7 +133,9 @@ impl Sweep {
         flags: PollFlags,
         write: impl FnOnce(&[u8]) -> std::io::Result<usize>,
     ) -> Result<WriteProgress> {
-        self.reserve()?;
+        if !self.take_link() {
+            return Err(Error::Busy);
+        }
         if flags.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) {
             connection.close(socket);
             return Err(Error::Denied);
@@ -173,7 +154,7 @@ impl Sweep {
     }
 
     fn local(&mut self, board: &mut Board, lease: &ChatLease, request: i64) {
-        self.remaining = self.remaining.checked_sub(1).unwrap();
+        assert!(self.take_local());
         board
             .chat_send(
                 lease,
@@ -193,51 +174,51 @@ fn idle_probe_has_a_fixed_deadline_and_cannot_follow_a_reconnect() {
     let (x, _) = pair(&mut a, &mut b, "ergo.test");
     let mut idle = Idle::new(x, 0);
     assert!(matches!(
-        Sweep::new().idle(&mut a, &mut idle, 29999, None),
+        Sweep::default().idle(&mut a, &mut idle, 29999, None),
         Ok(false)
     ));
     assert!(matches!(
-        Sweep::new().idle(&mut a, &mut idle, 30000, None),
+        Sweep::default().idle(&mut a, &mut idle, 30000, None),
         Ok(true)
     ));
     assert!(matches!(
-        Sweep::new().idle(&mut a, &mut idle, 37999, None),
+        Sweep::default().idle(&mut a, &mut idle, 37999, None),
         Ok(false)
     ));
     assert!(
-        Sweep::new()
+        Sweep::default()
             .idle(&mut a, &mut idle, 38000, Some((x, 30000)))
             .is_err()
     );
     a.assert_retired();
     let (fresh, _) = pair(&mut a, &mut b, "ergo.test");
     assert!(
-        Sweep::new()
+        Sweep::default()
             .idle(&mut a, &mut idle, 38001, Some((x, 30000)))
             .is_err()
     );
     let mut next = Idle::new(fresh, 40000);
-    let mut turn = Sweep::new();
+    let mut turn = Sweep::default();
     assert!(matches!(
         turn.idle(&mut a, &mut next, 70000, None),
         Ok(true)
     ));
     assert!(turn.idle(&mut a, &mut next, 70000, None).is_err());
-    assert_eq!(turn.remaining, 15);
+    assert_eq!(turn.remaining(), 15);
     assert!(matches!(
-        Sweep::new().idle(&mut a, &mut next, 77999, Some((fresh, 70000))),
+        Sweep::default().idle(&mut a, &mut next, 77999, Some((fresh, 70000))),
         Ok(false)
     ));
     assert!(matches!(
-        Sweep::new().idle(&mut a, &mut next, 78000, None),
+        Sweep::default().idle(&mut a, &mut next, 78000, None),
         Ok(false)
     ));
     assert!(matches!(
-        Sweep::new().idle(&mut a, &mut next, 107999, None),
+        Sweep::default().idle(&mut a, &mut next, 107999, None),
         Ok(true)
     ));
     assert!(
-        Sweep::new()
+        Sweep::default()
             .idle(&mut a, &mut next, 108000, Some((x, 30000)))
             .is_err()
     );
@@ -271,7 +252,9 @@ impl Sweep {
         now: u64,
         pong: Option<(Socket, u64)>,
     ) -> Result<bool> {
-        self.reserve()?;
+        if !self.take_link() {
+            return Err(Error::Busy);
+        }
         connection.active(idle.socket)?;
         if let Some(sent) = idle.probe {
             if now.saturating_sub(sent) >= 8000 || pong.is_some_and(|id| id != (idle.socket, sent))

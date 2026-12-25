@@ -2,6 +2,9 @@
 //! No peer board, remote grant or shared mutable index enters this module.
 use super::*;
 use std::rc::Rc;
+#[path = "publisher.rs"]
+mod publisher;
+use publisher::{Publication, Publisher};
 
 type Generation = [String; 2];
 
@@ -21,13 +24,13 @@ pub(super) struct Record {
     pub(super) wire: String,
 }
 
-// The test transport presents both received data and its independent
-// assertion. The second copy is transient and never enters the receipt store.
+// The test transport presents received data and its independent assertion.
+// Original publication comes only from the local publisher's sealed handoff.
 #[derive(Clone)]
 pub(super) struct Delivery {
     pub(super) record: Record,
     authenticated: Option<Rc<Record>>,
-    original: Option<Rc<Record>>,
+    original: Option<Publication>,
 }
 impl Delivery {
     // Fault injection only. Model an authenticated peer returning local data.
@@ -37,9 +40,10 @@ impl Delivery {
         altered.authenticated = Some(Rc::new(altered.record.clone()));
         altered
     }
-    // Model conflicting assertions from an otherwise trusted publisher.
+    // A peer can repeat its transport claim, but cannot mint publication
+    // evidence for substituted bytes. A dishonest issuer remains a trust risk.
     pub(super) fn conflicting_claim(mut self) -> Self {
-        self.original = self.authenticated.clone();
+        self.authenticated = Some(Rc::new(self.record.clone()));
         self
     }
     pub(super) fn without_origin(mut self) -> Self {
@@ -53,10 +57,8 @@ impl Delivery {
 }
 
 struct Active {
-    generation: Generation,
-    invitation: Invitation,
+    publisher: Publisher,
     pending: Option<Grant>,
-    exports: Vec<(String, i64)>,
     receipts: Vec<(String, Option<String>)>,
 }
 
@@ -106,10 +108,8 @@ impl Endpoint {
             .invite_room(&s.root, 1, "harbor", PEERS[1 - self.side])
             .unwrap();
         self.active = Some(Active {
-            generation: generation.clone(),
-            invitation,
+            publisher: Publisher::new(self.side, generation.clone(), invitation),
             pending: None,
-            exports: Vec::new(),
             receipts: Vec::new(),
         });
         true
@@ -119,7 +119,7 @@ impl Endpoint {
         if let Some(run) = self.active.take() {
             self.site
                 .board
-                .remove_invitation(&self.site.root, &run.invitation)
+                .remove_invitation(&self.site.root, run.publisher.invitation())
                 .unwrap();
         }
     }
@@ -139,11 +139,17 @@ impl Endpoint {
             return false;
         }
         let s = &mut self.site;
-        let Ok(preview) = s.board.preview_article(&s.author, &run.invitation, post) else {
+        let Ok(preview) = s
+            .board
+            .preview_article(&s.author, run.publisher.invitation(), post)
+        else {
             return false;
         };
         assert_eq!(preview.peer(), ("harbor", PEERS[1 - self.side]));
-        let Ok(grant) = s.board.consent_article(&s.author, &run.invitation, preview) else {
+        let Ok(grant) = s
+            .board
+            .consent_article(&s.author, run.publisher.invitation(), preview)
+        else {
             return false;
         };
         run.pending = Some(Grant(post, grant));
@@ -151,40 +157,12 @@ impl Endpoint {
     }
     pub(super) fn release(&mut self) -> Result<Delivery, Failure> {
         let run = self.active.as_mut().ok_or(Stop)?;
-        let Grant(post, grant) = run.pending.take().ok_or(Stop)?;
-        if run.exports.len() >= 16 {
-            return Err(Full);
+        let grant = run.pending.take().ok_or(Stop)?;
+        let result = run.publisher.release(&mut self.site, grant, &run.receipts);
+        if matches!(result, Err(Stop)) {
+            self.stop();
         }
-        let s = &mut self.site;
-        let Ok(wire) = s.board.invited_article(&s.author, &run.invitation, &grant) else {
-            self.stop();
-            return Err(Stop);
-        };
-        let Ok(id) = identity(&wire) else {
-            self.stop();
-            return Err(Stop);
-        };
-        if run.exports.iter().any(|(key, _)| key == &id)
-            || run.receipts.iter().any(|(key, _)| key == &id)
-        {
-            self.stop();
-            return Err(Stop);
-        }
-        run.exports.push((id, post));
-        let record = Record {
-            sender: PEERS[self.side],
-            recipient: PEERS[1 - self.side],
-            room: 1,
-            generation: run.generation.clone(),
-            position: Some(run.exports.len()),
-            wire,
-        };
-        let evidence = Rc::new(record.clone());
-        Ok(Delivery {
-            authenticated: Some(evidence.clone()),
-            record,
-            original: Some(evidence),
-        })
+        result
     }
     pub(super) fn publish(&mut self, body: &str) -> Delivery {
         let post = self.site.post(body);
@@ -192,21 +170,37 @@ impl Endpoint {
         self.release().unwrap()
     }
     pub(super) fn revoke(&mut self, post: i64) {
-        let s = &mut self.site;
+        self.withdraw_at_source(post);
         let run = self.active.as_mut().unwrap();
-        s.board
-            .withdraw_article(&s.author, &run.invitation, post)
-            .unwrap();
         if matches!(&run.pending, Some(Grant(id, _)) if *id == post) {
             run.pending = None;
         }
     }
+    // Delay the adapter's cancellation callback to exercise a stale grant.
+    pub(super) fn withdraw_at_source(&mut self, post: i64) {
+        let s = &mut self.site;
+        let run = self.active.as_mut().unwrap();
+        s.board
+            .withdraw_article(&s.author, run.publisher.invitation(), post)
+            .unwrap();
+    }
+    pub(super) fn moderate_at_source(&mut self, post: i64) {
+        let s = &mut self.site;
+        let run = self.active.as_mut().unwrap();
+        s.board
+            .hold_article(&s.root, run.publisher.invitation(), post)
+            .unwrap();
+    }
     pub(super) fn withdraw(&mut self, index: usize) {
-        let post = self.active.as_ref().unwrap().exports[index].1;
+        let post = self.active.as_ref().unwrap().publisher.exports()[index].1;
         self.revoke(post);
     }
     pub(super) fn exports(&self) -> usize {
-        self.active.as_ref().unwrap().exports.len()
+        self.active.as_ref().unwrap().publisher.exports().len()
+    }
+    pub(super) fn exported(&self, wire: &str) -> bool {
+        let id = identity(wire).unwrap();
+        self.active.as_ref().unwrap().publisher.exported(&id)
     }
     pub(super) fn hide(&mut self, index: usize) {
         self.active.as_mut().unwrap().receipts[index].1 = None;
@@ -237,7 +231,7 @@ impl Active {
             || f.sender != PEERS[1 - side]
             || f.recipient != PEERS[side]
             || f.room != 1
-            || f.generation != self.generation
+            || &f.generation != self.publisher.generation()
         {
             return Err(Stop);
         }
@@ -246,11 +240,11 @@ impl Active {
             return Err(Stop);
         }
         let id = identity(&f.wire)?;
-        if self.exports.iter().any(|(local, _)| local == &id) {
-            return Ok(Reflected);
-        }
-        if delivery.original.as_deref() != Some(f) {
+        if !delivery.original.as_ref().ok_or(Stop)?.matches(f) {
             return Err(Stop);
+        }
+        if self.publisher.exported(&id) {
+            return Ok(Reflected);
         }
         if let Some((saved, copy)) = self.receipts.get(index) {
             if saved != &id {

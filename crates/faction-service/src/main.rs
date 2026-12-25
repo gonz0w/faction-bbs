@@ -1,6 +1,7 @@
 //! Shared terminal service. Local member authority stays in faction-core.
 #![forbid(unsafe_code)]
 use faction_access::{Result, check_directory, denied, receive_terminal};
+use faction_core::shared_chat::sweep::Sweep;
 use faction_core::{Board, ChatCommand, ChatKind, ChatLease, Error, Session, Status};
 use faction_terminal::{Action, Decoder, Key, LineEditor, LineEvent, Menu, Theme};
 mod catchup_ui;
@@ -776,7 +777,7 @@ fn run() -> Result<()> {
         // Rotating start + a global work budget bounds each sweep. Every client
         // gets at most one input event or background page, never an unbounded
         // pasted sequence of database actions. Slow output never holds a txn.
-        let mut work = 16usize;
+        let mut sweep = Sweep::default();
         let count = clients.len();
         for offset in 0..count {
             let i = (turn + offset) % count;
@@ -789,47 +790,42 @@ fn run() -> Result<()> {
                 c.close = true;
             }
             c.decoder.expire(now);
-            if work > 0 && matches!(c.state, State::DoorPending) && c.output.is_empty() && !c.close
+            if sweep.take_local_if(|| {
+                matches!(c.state, State::DoorPending) && c.output.is_empty() && !c.close
+            }) && let Err(e) = c.door_poll(theme, &mut board)
             {
-                work -= 1;
-                if let Err(e) = c.door_poll(theme, &mut board) {
-                    c.recover(e, &mut board, theme);
-                    c.door = None;
-                }
+                c.recover(e, &mut board, theme);
+                c.door = None;
             }
-            if work > 0 && matches!(c.state, State::Classic) && c.output.is_empty() && !c.close {
-                work -= 1;
-                if let Err(e) = c.classic_poll(theme, &mut board) {
-                    c.classic = None;
-                    c.recover(e, &mut board, theme);
-                }
-            }
-            if work > 0 && !c.close && matches!(&c.state,State::Probe(p) if p.expired(now)) {
-                work -= 1;
-                if c.probe_finish(&mut board).is_err() {
-                    c.close = true;
-                }
-            }
-            if work > 0
-                && !c.close
-                && c.output.is_empty()
-                && (matches!(&c.state, State::GraphicsProbe(p) if p.expired(now))
-                    || matches!(&c.state, State::Graphics(..)))
+            if sweep.take_local_if(|| {
+                matches!(c.state, State::Classic) && c.output.is_empty() && !c.close
+            }) && let Err(e) = c.classic_poll(theme, &mut board)
             {
-                work -= 1;
-                if c.graphics_poll(&mut board).is_err() {
-                    c.close = true;
-                }
+                c.classic = None;
+                c.recover(e, &mut board, theme);
             }
-            if work > 0 && c.geometry_check.elapsed() >= Duration::from_millis(100) {
-                work -= 1;
+            if sweep
+                .take_local_if(|| !c.close && matches!(&c.state,State::Probe(p) if p.expired(now)))
+                && c.probe_finish(&mut board).is_err()
+            {
+                c.close = true;
+            }
+            if sweep.take_local_if(|| {
+                !c.close
+                    && c.output.is_empty()
+                    && (matches!(&c.state, State::GraphicsProbe(p) if p.expired(now))
+                        || matches!(&c.state, State::Graphics(..)))
+            }) && c.graphics_poll(&mut board).is_err()
+            {
+                c.close = true;
+            }
+            if sweep.take_local_if(|| c.geometry_check.elapsed() >= Duration::from_millis(100)) {
                 c.geometry_check = now;
                 if c.resize(theme, &mut board).is_err() {
                     c.close = true;
                 }
             }
-            if work > 0 && !c.close && ready[i * 2].contains(PollFlags::IN) {
-                work -= 1;
+            if sweep.take_local_if(|| !c.close && ready[i * 2].contains(PollFlags::IN)) {
                 c.next_input = now + Duration::from_millis(20);
                 if c.input(&mut board, &jobs, theme).is_err() {
                     c.close = true;
@@ -851,42 +847,36 @@ fn run() -> Result<()> {
             {
                 c.close = true;
             }
-            if work > 0
-                && !c.close
-                && c.lease.is_some()
-                && now >= c.activity_retry
-                && c.activity() != c.published_activity
+            if sweep.take_local_if(|| {
+                !c.close
+                    && c.lease.is_some()
+                    && now >= c.activity_retry
+                    && c.activity() != c.published_activity
+            }) && let Some(activity) = c.activity()
             {
-                work -= 1;
-                if let Some(activity) = c.activity() {
-                    match board.visit_activity(c.lease.as_ref().ok_or(Error::Denied)?, activity) {
-                        Ok(()) => c.published_activity = Some(activity),
-                        Err(Error::Busy) => c.activity_retry = now + Duration::from_secs(1),
-                        Err(e) => c.recover(e, &mut board, theme),
-                    }
+                match board.visit_activity(c.lease.as_ref().ok_or(Error::Denied)?, activity) {
+                    Ok(()) => c.published_activity = Some(activity),
+                    Err(Error::Busy) => c.activity_retry = now + Duration::from_secs(1),
+                    Err(e) => c.recover(e, &mut board, theme),
                 }
             }
             // One connection lease, including while a member reads, composes or plays.
             // This produces no TTY output and never changes the active UI state.
-            if work > 0
-                && !c.close
-                && c.lease.is_some()
-                && c.heartbeat.elapsed() >= Duration::from_secs(10)
-            {
-                work -= 1;
+            if sweep.take_local_if(|| {
+                !c.close && c.lease.is_some() && c.heartbeat.elapsed() >= Duration::from_secs(10)
+            }) {
                 match board.chat_heartbeat(c.lease.as_ref().ok_or(Error::Denied)?) {
                     Ok(()) => c.heartbeat = now,
                     Err(Error::Busy) => (),
                     Err(e) => c.recover(e, &mut board, theme),
                 }
             }
-            if work > 0
-                && matches!(c.state, State::Chat)
-                && now >= c.next_poll
-                && !c.close
-                && c.output.is_empty()
-            {
-                work -= 1;
+            if sweep.take_local_if(|| {
+                matches!(c.state, State::Chat)
+                    && now >= c.next_poll
+                    && !c.close
+                    && c.output.is_empty()
+            }) {
                 c.next_poll = now + Duration::from_millis(250);
                 let result = {
                     if c.editor.expire(now).is_some() {
@@ -903,26 +893,24 @@ fn run() -> Result<()> {
                     c.recover(e, &mut board, theme);
                 }
             }
-            if work > 0
-                && !c.close
-                && matches!(c.state, State::Menu)
-                && c.output.is_empty()
-                && c.input.is_empty()
-                && c.decoder.idle()
-                && !ready[i * 2].contains(PollFlags::IN)
-                && c.last_input.elapsed() >= faction_pages::notifications::INTERVAL
-                && c.notifications.due(now)
+            if sweep.take_local_if(|| {
+                !c.close
+                    && matches!(c.state, State::Menu)
+                    && c.output.is_empty()
+                    && c.input.is_empty()
+                    && c.decoder.idle()
+                    && !ready[i * 2].contains(PollFlags::IN)
+                    && c.last_input.elapsed() >= faction_pages::notifications::INTERVAL
+                    && c.notifications.due(now)
+            }) && let Err(e) = c.idle_notifications(&mut board, theme, now)
             {
-                work -= 1;
-                if let Err(e) = c.idle_notifications(&mut board, theme, now) {
-                    c.recover(e, &mut board, theme);
-                }
+                c.recover(e, &mut board, theme);
             }
             if ready[i * 2].contains(PollFlags::OUT) && c.flush(&mut board).is_err() {
                 c.close = true;
             }
         }
-        turn = if count == 0 { 0 } else { (turn + 16) % count };
+        turn = Sweep::next_start(turn, count);
         let mut i = 0;
         while i < clients.len() {
             if clients[i].close {
@@ -965,6 +953,30 @@ fn main() {
 #[cfg(test)]
 mod dispatch_tests {
     use super::*;
+    #[test]
+    fn sweep_charges_one_link_attempt_against_local_capacity() {
+        let mut absent = Sweep::default();
+        for _ in 0..16 {
+            assert!(!absent.take_local_if(|| false));
+            assert!(absent.take_local_if(|| true));
+        }
+        assert!(!absent.take_local_if(|| panic!("exhausted sweep polled readiness")));
+        assert!(!absent.take_local());
+        assert!(!absent.take_link());
+
+        let mut pending = Sweep::default();
+        assert!(pending.take_link());
+        for _ in 0..15 {
+            assert!(!pending.take_link());
+            assert!(pending.take_local());
+        }
+        assert!(!pending.take_local());
+        assert!(!pending.take_link());
+        assert_eq!(Sweep::next_start(0, 0), 0);
+        assert_eq!(Sweep::next_start(6, 7), 1);
+        assert_eq!(Sweep::next_start(0, 25), 16);
+    }
+
     fn request(connection: u64) -> Request {
         Request {
             connection,
