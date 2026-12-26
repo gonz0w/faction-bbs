@@ -1,0 +1,363 @@
+//! Test-only member NNTP projection. The caller owns transport and timeout.
+use faction_articles::Article;
+use faction_core::{Board, PostDraft, Session, Status, request_id};
+
+#[path = "tests.rs"]
+#[cfg(test)]
+mod tests;
+
+use std::{
+    fs,
+    io::{self, BufRead, Read, Write},
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const GROUP: &str = "faction.local.r1";
+const SUBJECT: &str = "Faction570Subject";
+const BODY: &str = "First570Line\n.Dot570Line\nLast570Line";
+const MEMBER: &str = "member570";
+const COMMANDS: usize = 128;
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Approved,
+    Pending,
+    Revoked,
+    AfterGroup,
+    AfterHead,
+}
+impl Mode {
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "approved" => Ok(Self::Approved),
+            "pending" => Ok(Self::Pending),
+            "revoked" => Ok(Self::Revoked),
+            "after-group" => Ok(Self::AfterGroup),
+            "after-head" => Ok(Self::AfterHead),
+            _ => Err("unknown fixture mode".into()),
+        }
+    }
+}
+struct OwnedRoot(PathBuf);
+impl Drop for OwnedRoot {
+    fn drop(&mut self) {
+        assert_eq!(fs::read(self.0.join("OWNED")).unwrap(), b"570\n");
+        fs::remove_dir_all(&self.0).unwrap();
+        assert!(!self.0.exists());
+    }
+}
+struct Reply {
+    text: String,
+    close: bool,
+}
+impl Reply {
+    fn line(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            close: false,
+        }
+    }
+    fn closing(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            close: true,
+        }
+    }
+}
+struct Fixture {
+    board: Board,
+    root: Session,
+    token: String,
+    mode: Mode,
+    author: Option<Session>,
+    username: Option<String>,
+    selected: bool,
+    post: i64,
+    read: i64,
+    baseline: Vec<faction_core::Post>,
+    commands: usize,
+    // Board drops before the directory guard.
+    _owned: OwnedRoot,
+}
+impl Fixture {
+    fn new(path: &Path, mode: Mode, token: String) -> Result<Self> {
+        if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("32 hexadecimal token required".into());
+        }
+        fs::DirBuilder::new().mode(0o700).create(path)?;
+        fs::write(path.join("OWNED"), b"570\n")?;
+        let owned = OwnedRoot(path.into());
+        let mut board = Board::open(&path.join("board"))?;
+        let root_secret = request_id()?;
+        board.bootstrap("sysop570", &root_secret)?;
+        let root = board.authenticate("sysop570", &root_secret)?;
+        board.register(MEMBER, &token)?;
+        board.set_status(&root, MEMBER, Status::Approved)?;
+        let member = board.authenticate(MEMBER, &token)?;
+        let read = board
+            .post(&member, 1, &request_id()?, "Earlier570Read", None)?
+            .id;
+        board.mark_read(&member, 1, read)?;
+        let post = board
+            .post_article(
+                &member,
+                1,
+                &request_id()?,
+                PostDraft {
+                    subject: SUBJECT,
+                    body: BODY,
+                    reply_to: None,
+                },
+            )?
+            .id;
+        let hidden = board.create_room(&root, "hidden570", "Hidden570Room")?;
+        board.post(&root, hidden, &request_id()?, "Hidden570Body", None)?;
+        let baseline = board.posts(&member, 1, 0)?;
+        let article = board.room_article(&member, post)?;
+        assert_eq!(article.body(), BODY);
+        assert_eq!(board.unread_cursor(&member, 1)?, read);
+        eprintln!(
+            "projection from={} message-id={} cursor={read}",
+            article.headers().from,
+            article.headers().message_id
+        );
+        match mode {
+            Mode::Pending => board.set_status(&root, MEMBER, Status::Pending)?,
+            Mode::Revoked => board.set_status(&root, MEMBER, Status::Revoked)?,
+            _ => (),
+        }
+        Ok(Self {
+            board,
+            root,
+            token,
+            mode,
+            author: None,
+            username: None,
+            selected: false,
+            post,
+            read,
+            baseline,
+            commands: 0,
+            _owned: owned,
+        })
+    }
+    fn project(&mut self) -> Result<Article> {
+        let member = self.author.as_ref().ok_or("not authenticated")?;
+        Ok(self.board.room_article(member, self.post)?)
+    }
+    fn approved(&mut self) -> bool {
+        self.author
+            .as_ref()
+            .is_some_and(|s| self.board.posts(s, 1, 0).is_ok())
+    }
+    fn command(&mut self, line: &str) -> Result<Reply> {
+        self.commands += 1;
+        if self.commands > COMMANDS
+            || line.len() > 510
+            || line.bytes().any(|b| !(32..=126).contains(&b))
+        {
+            return Ok(Reply::closing("500 invalid command\r\n"));
+        }
+        let (verb, argument) = line.split_once(' ').unwrap_or((line, ""));
+        let verb = verb.to_ascii_uppercase();
+        if verb == "QUIT" {
+            return Ok(Reply::closing("205 closing\r\n"));
+        }
+        if verb == "CAPABILITIES" {
+            return Ok(Reply::line(
+                "101 capabilities\r\nVERSION 2\r\nREADER\r\nAUTHINFO USER\r\nOVER\r\n.\r\n",
+            ));
+        }
+        if verb == "MODE" && argument.eq_ignore_ascii_case("READER") {
+            return Ok(Reply::line("201 posting prohibited\r\n"));
+        }
+        if verb == "AUTHINFO" {
+            let (kind, value) = argument.split_once(' ').unwrap_or((argument, ""));
+            if kind.eq_ignore_ascii_case("USER") {
+                self.username = Some(value.into());
+                self.author = None;
+                self.selected = false;
+                return Ok(Reply::line("381 password required\r\n"));
+            }
+            if kind.eq_ignore_ascii_case("PASS") {
+                let matches = self.username.as_deref() == Some(MEMBER) && value == self.token;
+                if matches {
+                    self.author = self.board.authenticate(MEMBER, value).ok();
+                }
+                if !matches || !self.approved() {
+                    self.author = None;
+                    return Ok(Reply::closing("481 authentication denied\r\n"));
+                }
+                return Ok(Reply::line("281 authentication accepted\r\n"));
+            }
+            return Ok(Reply::line("501 authentication syntax\r\n"));
+        }
+        if self.author.is_none() {
+            return Ok(Reply::line("480 authentication required\r\n"));
+        }
+        if !self.approved() {
+            self.author = None;
+            self.selected = false;
+            return Ok(Reply::closing("502 local access denied\r\n"));
+        }
+        match verb.as_str() {
+            "LIST" => {
+                let listing = match argument {
+                    "" | "ACTIVE" | "ACTIVE *" | "ACTIVE faction.local.r1" => {
+                        format!("215 active groups\r\n{GROUP} 1 1 n\r\n.\r\n")
+                    }
+                    "NEWSGROUPS" | "NEWSGROUPS *" => {
+                        format!("215 descriptions\r\n{GROUP} Fixture570Room\r\n.\r\n")
+                    }
+                    "OVERVIEW.FMT" => concat!(
+                        "215 overview format\r\nSubject:\r\nFrom:\r\nDate:\r\n",
+                        "Message-ID:\r\nReferences:\r\n:bytes\r\n:lines\r\n.\r\n"
+                    )
+                    .into(),
+                    _ => "215 empty\r\n.\r\n".into(),
+                };
+                Ok(Reply::line(listing))
+            }
+            "GROUP" | "LISTGROUP" => {
+                if verb == "GROUP" || !argument.is_empty() {
+                    self.selected = argument == GROUP;
+                    if !self.selected {
+                        return Ok(Reply::line("411 no such group\r\n"));
+                    }
+                }
+                if !self.selected {
+                    return Ok(Reply::line("412 select a group\r\n"));
+                }
+                if self.mode == Mode::AfterGroup {
+                    self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
+                }
+                let ids = if verb == "LISTGROUP" {
+                    "1\r\n.\r\n"
+                } else {
+                    ""
+                };
+                Ok(Reply::line(format!("211 1 1 1 {GROUP}\r\n{ids}")))
+            }
+            "POST" => Ok(Reply::line("440 posting prohibited\r\n")),
+            "IHAVE" => Ok(Reply::line("435 article not wanted\r\n")),
+            "OVER" | "XOVER" | "HEAD" | "BODY" | "ARTICLE" | "STAT" => {
+                self.retrieve(&verb, argument)
+            }
+            _ => Ok(Reply::line("500 unsupported command\r\n")),
+        }
+    }
+    fn retrieve(&mut self, verb: &str, argument: &str) -> Result<Reply> {
+        if !self.selected {
+            return Ok(Reply::line("412 select a group\r\n"));
+        }
+        let article = self.project()?;
+        let h = article.headers();
+        if verb == "OVER" || verb == "XOVER" {
+            if !matches!(argument, "" | "1" | "1-1" | "1-") {
+                return Ok(Reply::line("423 no articles\r\n"));
+            }
+            let wire = article.to_wire()?;
+            return Ok(Reply::line(format!(
+                "224 overview\r\n1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\r\n.\r\n",
+                h.subject,
+                h.from,
+                h.date,
+                h.message_id,
+                h.references.join(" "),
+                wire.len(),
+                article.body().lines().count()
+            )));
+        }
+        if !argument.is_empty() && argument != "1" && argument != h.message_id {
+            return Ok(Reply::line(if argument.starts_with('<') {
+                "430 no article\r\n"
+            } else {
+                "423 no article\r\n"
+            }));
+        }
+        let wire = article.to_wire()?;
+        let (head, body) = wire
+            .split_once("\r\n\r\n")
+            .ok_or("missing canonical separator")?;
+        let (code, text) = match verb {
+            "HEAD" => (221, format!("{head}\r\n")),
+            "BODY" => (222, body.into()),
+            "STAT" => return Ok(Reply::line(format!("223 1 {}\r\n", h.message_id))),
+            _ => (220, wire.clone()),
+        };
+        let mut response = format!("{code} 1 {}\r\n", h.message_id);
+        for line in text.split_inclusive("\r\n") {
+            if line.starts_with('.') {
+                response.push('.');
+            }
+            response.push_str(line);
+        }
+        response.push_str(".\r\n");
+        if response.len() > faction_articles::WIRE_BYTES + 2048 {
+            return Err("response bound exceeded".into());
+        }
+        if verb == "HEAD" && self.mode == Mode::AfterHead {
+            self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
+        }
+        Ok(Reply::line(response))
+    }
+    fn finish(mut self) -> Result<()> {
+        // Transport is finished before this fixture-only inspection restores
+        // approval and creates a fresh local session for checking the cursor.
+        self.board
+            .set_status(&self.root, MEMBER, Status::Approved)?;
+        let member = self.board.authenticate(MEMBER, &self.token)?;
+        assert_eq!(self.board.unread_cursor(&member, 1)?, self.read);
+        assert_eq!(self.board.posts(&member, 1, 0)?, self.baseline);
+        assert_eq!(self.board.room_article(&member, self.post)?.body(), BODY);
+        eprintln!(
+            "intact posts={} cursor=unchanged value={}",
+            self.baseline.len(),
+            self.read
+        );
+        Ok(())
+    }
+}
+fn frame(out: &mut impl Write, text: &str) -> Result<()> {
+    writeln!(out, "{}", text.len())?;
+    out.write_all(text.as_bytes())?;
+    out.flush()?;
+    Ok(())
+}
+pub fn run() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let path = PathBuf::from(args.next().ok_or("fresh root required")?);
+    let mode = Mode::parse(&args.next().ok_or("mode required")?)?;
+    if args.next().is_some() {
+        return Err("unexpected argument".into());
+    }
+    let token = std::env::var("MEMBER_NEWS_TOKEN")?;
+    let mut fixture = Fixture::new(&path, mode, token)?;
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    frame(&mut output, "201 Faction570 read-only fixture\r\n")?;
+    loop {
+        let mut raw = Vec::new();
+        let read = Read::by_ref(&mut input)
+            .take(513)
+            .read_until(b'\n', &mut raw)?;
+        if read == 0 {
+            break;
+        }
+        if !raw.ends_with(b"\r\n") || raw.len() > 512 {
+            frame(&mut output, "500 invalid command\r\n")?;
+            break;
+        }
+        raw.truncate(raw.len() - 2);
+        let Ok(command) = std::str::from_utf8(&raw) else {
+            frame(&mut output, "500 invalid command\r\n")?;
+            break;
+        };
+        let reply = fixture.command(command)?;
+        frame(&mut output, &reply.text)?;
+        if reply.close {
+            break;
+        }
+    }
+    fixture.finish()
+}

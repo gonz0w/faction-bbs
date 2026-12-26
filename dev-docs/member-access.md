@@ -1,9 +1,10 @@
 # Can members use ordinary clients?
 
 **Partly.** An ordinary SSH terminal already covers local board activity.
-Manual file transfer also needs a separate SFTP connection. The evidence does
-not establish that an unmodified newsreader, IRC client or XMPP app can
-complete the corresponding Faction workflows.
+Manual file transfer also needs a separate SFTP connection. An
+[unmodified newsreader](member-newsreader.md) read one local article in
+an isolated trial. Full discussion access, ordinary IRC login and independent
+XMPP app interoperability remain unverified.
 
 The [owner's decision](https://github.com/gonz0w/faction-bbs/issues/569)
 on 2026-12-26 sets the [product direction](../docs/project.md#member-access-direction).
@@ -16,9 +17,8 @@ device custody and independent membership requirements still apply. The
 
 ## What a member can do
 
-This assessment uses the source and recorded trials at `50b77dd`. A working
-preview is evidence for the listed path only. No new client trial ran for
-this assessment.
+The original assessment used the source and recorded trials at `50b77dd`.
+The later slrn result below applies only to its read-only fixture.
 
 | Member task | Working path or recorded result | Gap for ordinary clients |
 | --- | --- | --- |
@@ -89,10 +89,8 @@ available while these questions remain open.
 
 ## First interoperability test
 
-Start with [one unmodified NNTP reader and one local article](https://github.com/gonz0w/faction-bbs/issues/570).
-This isolates member authentication and retrieval from federation and
-publication. Check the displayed subject, author and body, preserve the local
-read position and deny other rooms and posting. Revoke approval after group
-selection and verify that the next retrieval discloses nothing new. Record
-the client version, commands and any cached copy. Failure identifies the
-missing adapter behavior. Success would qualify only that read-only case.
+[The slrn trial](member-newsreader.md#what-the-reader-displayed) verified
+one local article, refusal of posting and another room, and revocation after
+selection or header retrieval. The BBS read cursor stayed unchanged. The
+private adapter used synthetic credentials over loopback without TLS.
+It does not provide a member service.
