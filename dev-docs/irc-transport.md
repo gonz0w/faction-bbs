@@ -352,8 +352,13 @@ the configured terminal fixture. It exercised local lease progress during a
 short write, withdrawal, a partial-write shutdown, the write deadline and
 fresh consent after reconnect. The subsequent [#548 trial](verified-irc.md#service-poll-loop-trial)
 staged the service's poll and dispatch body with the native link and a local
-terminal on the same board. It did not exercise the full service `run` loop,
-eight-session capacity, admission, idle operation or NetBSD integration.
+terminal on the same board. It found that waits paused link servicing. The
+subsequent [#551 trial](verified-irc.md#scheduling-during-an-unanswered-prompt)
+kept the link active during an unanswered shared prompt, including a live
+probe and paired-board withdrawal while local chat continued. Controlled
+clock advances exercised incomplete-frame and pending-write expiry. Neither
+trial exercised the full service `run` loop, eight-session capacity,
+admission or NetBSD integration.
 The shipping service keeps the link disabled. Member-facing integration
 remains open. Reproduction details for the in-memory experiment are in its
 test source.

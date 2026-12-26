@@ -195,6 +195,46 @@ and a disposable board directory under the owned target. It checks that the
 private fixture directory is removed after the tests. The staged build output
 remains under the target and follows the project's artifact retention rules.
 
+## Offline single-response experiment
+
+The [#552 adapter](../crates/faction-core/tests/article_session/single.rs)
+models the single private response chosen in
+[ADR 0085](decisions/0085-private-pull-evidence.md). It puts the publisher's
+assertion and one copy of the canonical article in one bounded response. Each
+endpoint has its own board and session state. The publisher reserves the export
+ID and rechecks the exact local grant and encoded response before handing off
+each fragment. A partial response cannot authorize display. Withdrawal or
+moderation stops further output, but cannot recall bytes already handed off.
+
+The test carrier injects the approved peer and connection identity and an
+integrity fact for each fragment, including its transfer and offset. Those
+facts are outside the encoded response. The test checks missing, altered,
+reordered and stale data against them. It does not negotiate TLS or establish
+that a deployed connection provides those facts. A dishonest or mistaken
+paired publisher may still misstate authorship or consent under
+[ADR 0084](decisions/0084-paired-publisher-trust.md).
+
+The [cases](../crates/faction-core/tests/article_session/single_tests.rs)
+exercise the 16-article limit in each direction, canonical wire-size bounds,
+reserved IDs after hiding text, duplicate and reflected articles, and local
+reading. They also use a controlled clock for five-second challenges and the
+15-second deadline from an acknowledged challenge's send time. The cases
+cover late or superseded replies, a partition, removal, restore and stale
+traffic after a fresh invitation. A peer cannot detect a partition until its
+own deadline, and a stopped process cannot act until it runs again.
+
+Run the offline cases with this command.
+
+```sh
+cargo +1.96.0 test --release --offline --locked -p faction-core --test article_session model::independent::endpoint::single::tests
+```
+
+The framing and heartbeat are test-only. A member reader still needs a
+reviewed authenticated carrier, actual loss and restore handling and a
+member interface. A reply must be a new local publication with separate
+consent for its exact destination. This experiment enables no service,
+durable checkpoint or automatic recovery.
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)

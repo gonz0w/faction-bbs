@@ -25,6 +25,23 @@ class LocalDriver(terminal.Driver):
 
     def after_release(self, phase):
         print("released phase", phase, flush=True)
+        if phase == 13:
+            # No further shared keystrokes. The waiting subscriber must
+            # progress locally and answer the idle check before withdrawal.
+            root = self.paths["vaultbbs"]
+            deadline = time.monotonic() + 4
+            for marker in ("local-ready", "waiting"):
+                path = root / marker
+                while not path.is_file():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("slow prompt did not progress: " + marker)
+                    time.sleep(.005)
+                path.unlink()
+                if marker == "local-ready":
+                    local = self.local["vaultbbs"]
+                    local.send(b"local during retry\r")
+                    local.wait([b"raven> local during retry"])
+            (self.paths["blackbbs"] / "release-owner").touch(exist_ok=False)
         if phase == 14 and self.mode == "ansi":
             # Client::drop restores attributes and cursor visibility. Drain
             # both PTYs before waiting for their process groups to exit.
@@ -54,7 +71,7 @@ class LocalDriver(terminal.Driver):
         for name in irc.NAMES:
             assert b"local during retry" not in self.screens[name].seen
             assert b"raven@" not in self.local[name].seen
-            assert self.local[name].seen.count(b"raven> local during retry") == 2
+            assert self.local[name].seen.count(b"raven> local during retry") == (3 if name == "vaultbbs" else 2)
 
 
 if __name__ == "__main__":
