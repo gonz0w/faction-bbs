@@ -60,9 +60,21 @@ impl Publisher {
     pub(super) fn release(
         &mut self,
         site: &mut Site,
-        Grant(post, grant): Grant,
+        grant: Grant,
         receipts: &[(String, Option<String>)],
     ) -> Result<Delivery, Failure> {
+        self.release_retained(site, grant, receipts)
+            .map(|(delivery, _)| delivery)
+    }
+
+    // The native test carrier keeps this original local grant while sending
+    // the article and proof in separate operations. It never crosses the wire.
+    pub(super) fn release_retained(
+        &mut self,
+        site: &mut Site,
+        Grant(post, grant): Grant,
+        receipts: &[(String, Option<String>)],
+    ) -> Result<(Delivery, Grant), Failure> {
         if self.exports.len() >= 16 {
             return Err(Full);
         }
@@ -90,11 +102,14 @@ impl Publisher {
             record: Rc::new(record.clone()),
             peer: PEERS[self.side],
         };
-        Ok(Delivery {
-            authenticated: Some(Rc::new(record.clone())),
-            record,
-            original: Some(original),
-        })
+        Ok((
+            Delivery {
+                authenticated: Some(Rc::new(record.clone())),
+                record,
+                original: Some(original),
+            },
+            Grant(post, grant),
+        ))
     }
 }
 
