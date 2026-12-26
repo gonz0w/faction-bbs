@@ -3,6 +3,33 @@ use super::*;
 #[path = "endpoint.rs"]
 mod endpoint;
 use endpoint::*;
+#[path = "stream_tests.rs"]
+mod stream_tests;
+
+#[test]
+fn article_stream_cannot_replace_publication_evidence() {
+    let (mut a, mut b, _dir) = boards();
+    connect(&mut a, &mut b);
+    let (article, mut assertion) = a.publish("requires publisher assertion").streams().unwrap();
+    assertion.fault(3);
+    assert_eq!(
+        b.read_streams(&mut article.as_slice(), &mut assertion),
+        Err(Stop)
+    );
+    assert!(b.off());
+}
+
+#[test]
+fn publisher_handoff_crosses_independent_fragmented_streams() {
+    let (mut a, mut b, _dir) = boards();
+    connect(&mut a, &mut b);
+    let packet = a.publish("byte stream article");
+    let (article, mut proof) = packet.streams().unwrap();
+    let local = b.site.local();
+    assert_eq!(b.read_streams(&mut article.as_slice(), &mut proof), Ok(New));
+    assert_eq!(b.site.local(), local);
+    assert_eq!(b.visible().len(), 1);
+}
 
 #[test]
 fn identical_positions_do_not_establish_history() {

@@ -4,7 +4,9 @@ use super::*;
 use std::rc::Rc;
 #[path = "publisher.rs"]
 mod publisher;
-use publisher::{Publication, Publisher};
+use publisher::{Assertion, Publication, Publisher};
+#[path = "stream.rs"]
+mod stream;
 
 type Generation = [String; 2];
 
@@ -33,6 +35,12 @@ pub(super) struct Delivery {
     original: Option<Publication>,
 }
 impl Delivery {
+    pub(super) fn streams(&self) -> Result<(Vec<u8>, Assertion), Failure> {
+        Ok((
+            stream::encode(&self.record)?,
+            self.original.as_ref().ok_or(Stop)?.stream()?,
+        ))
+    }
     // Fault injection only. Model an authenticated peer returning local data.
     pub(super) fn with_authenticated_wire(&self, wire: &str) -> Self {
         let mut altered = self.clone();
@@ -221,13 +229,44 @@ impl Endpoint {
         }
         result
     }
+    // The fixture supplies the peer established independently of both streams.
+    // A real carrier must authenticate and bind the assertion stream itself.
+    pub(super) fn read_streams(
+        &mut self,
+        article: &mut impl std::io::Read,
+        assertion: &mut Assertion,
+    ) -> Result<Outcome, Failure> {
+        let result = (|| {
+            let active = self.active.as_mut().ok_or(Stop)?;
+            if assertion.peer() != PEERS[1 - self.side] {
+                return Err(Stop);
+            }
+            let record = stream::decode(article, false)?;
+            let original = stream::decode(assertion, true)?;
+            if record != original {
+                return Err(Stop);
+            }
+            active.accept_verified(self.side, &record)
+        })();
+        if result.is_err() {
+            self.stop();
+        }
+        result
+    }
 }
 
 impl Active {
     fn accept(&mut self, side: usize, delivery: &Delivery) -> Result<Outcome, Failure> {
         let f = &delivery.record;
+        if delivery.authenticated.as_deref() != Some(f)
+            || !delivery.original.as_ref().ok_or(Stop)?.matches(f)
+        {
+            return Err(Stop);
+        }
+        self.accept_verified(side, f)
+    }
+    fn accept_verified(&mut self, side: usize, f: &Record) -> Result<Outcome, Failure> {
         if f.wire.len() > 4096
-            || delivery.authenticated.as_deref() != Some(f)
             || f.sender != PEERS[1 - side]
             || f.recipient != PEERS[side]
             || f.room != 1
@@ -240,9 +279,6 @@ impl Active {
             return Err(Stop);
         }
         let id = identity(&f.wire)?;
-        if !delivery.original.as_ref().ok_or(Stop)?.matches(f) {
-            return Err(Stop);
-        }
         if self.publisher.exported(&id) {
             return Ok(Reflected);
         }
