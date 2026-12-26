@@ -1,4 +1,5 @@
 """Independent fail-closed contracts for the isolated codec source gate."""
+from check_retained_ci import reviewed_workflow
 import copy
 import unittest
 from pathlib import Path
@@ -25,12 +26,12 @@ def manifest():
 
 class CodecDependencies(unittest.TestCase):
     def test_required_ninth_job_aggregate_is_accepted(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         self.assertIn('  provider_verifier_durable:\n', source)
         policy.validate_ci(source)
 
     def test_missing_ninth_job_prerequisite_is_rejected(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         expected = 'needs: [native_mail, provider, provider_operator, provider_verifier_durable, provider_client, provider_composed, own_home_client, bbs_regressions]'
         self.assertIn(expected, source)
         with self.assertRaises(ValueError):
@@ -148,15 +149,15 @@ class CodecDependencies(unittest.TestCase):
     def test_actual_repository_workflow_codec_gate_is_mandatory(self):
         # Independently invoked by the normal Documentation unittest discovery.
         # A skipped codec step cannot skip this check of the actual YAML source.
-        policy.validate_ci((policy.ROOT / '.github/workflows/documentation.yml').read_text())
+        policy.validate_ci(reviewed_workflow())
 
     def test_current_ci_requires_both_serial_successors_without_losing_codec_gate(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         self.assertIn('    needs: [native_mail, provider, provider_operator, provider_verifier_durable, provider_client, provider_composed, own_home_client, bbs_regressions]', source.splitlines())
         policy.validate_ci(source)
 
     def test_each_successor_and_the_previous_four_job_aggregate_cannot_bypass_codec_gate(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         expected = 'needs: [native_mail, provider, provider_operator, provider_verifier_durable, provider_client, provider_composed, own_home_client, bbs_regressions]'
         for missing in [', provider_composed', ', own_home_client', ', provider_composed, own_home_client', ', bbs_regressions']:
             self.assertIn(expected, source)

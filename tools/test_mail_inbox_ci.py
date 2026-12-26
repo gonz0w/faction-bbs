@@ -1,4 +1,5 @@
 """Keep the inbox acceptance in both optional client build graphs."""
+from check_retained_ci import reviewed_workflow
 import unittest
 from pathlib import Path
 
@@ -7,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class InboxCiContract(unittest.TestCase):
     def test_native_only_and_network_inbox_controls_are_required(self):
-        workflow = (ROOT / '.github/workflows/documentation.yml').read_text()
+        workflow = reviewed_workflow()
         native = workflow.split('  native_mail:', 1)[1].split('  documentation:', 1)[0]
         commands = [line.strip() for line in native.splitlines()
                     if line.strip().startswith('python3 tools/probe_mail_inbox.py ')]
@@ -22,12 +23,12 @@ class InboxCiContract(unittest.TestCase):
         self.assertGreater(native.index(commands[1]), native.index('--features network-mail --bin faction-client'))
 
     def test_saved_inbox_evidence_guard_is_required(self):
-        workflow = (ROOT / '.github/workflows/documentation.yml').read_text()
+        workflow = reviewed_workflow()
         documentation = workflow.split('  documentation:', 1)[1]
         self.assertIn('python3 tools/check_mail_inbox_evidence.py', documentation)
 
     def test_inbox_verification_keeps_required_native_prerequisite_and_job_bounds(self):
-        workflow = (ROOT / '.github/workflows/documentation.yml').read_text()
+        workflow = reviewed_workflow()
         documentation = workflow.split('  documentation:', 1)[1]
         self.assertIn('needs: [native_mail, provider, provider_operator, provider_verifier_durable, provider_client, provider_composed, own_home_client, bbs_regressions]', documentation)
         for variable in ['NATIVE_MAIL_RESULT','PROVIDER_RESULT','PROVIDER_OPERATOR_RESULT','PROVIDER_VERIFIER_DURABLE_RESULT','PROVIDER_CLIENT_RESULT','PROVIDER_COMPOSED_RESULT','OWN_HOME_CLIENT_RESULT','BBS_REGRESSIONS_RESULT']:

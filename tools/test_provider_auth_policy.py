@@ -1,4 +1,5 @@
 """Policy controls for the isolated provider authority experiment."""
+from check_retained_ci import reviewed_workflow
 import copy
 from pathlib import Path
 import unittest
@@ -41,7 +42,7 @@ class ProfileTests(unittest.TestCase):
         p={'name':'openssl','version':'0.10.81','source':policy.REGISTRY,'checksum':'a'*64}
         with self.assertRaises(ValueError):policy.existing_checks({'package':[p]},{'package':[p,p]})
     def test_required_ci_checks_sources_before_experimental_tests(self):
-        policy.validate_ci((ROOT/'.github/workflows/documentation.yml').read_text())
+        policy.validate_ci(reviewed_workflow())
     def test_actual_receiver_location_is_accepted_and_old_native_location_refused(self):
         script='\n'.join(['python3 tools/check_provider_auth_dependencies.py',
           'cargo fmt --manifest-path experiments/270-provider-auth/Cargo.toml -- --check',

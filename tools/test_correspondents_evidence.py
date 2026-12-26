@@ -1,4 +1,5 @@
 """Reject drift and substituted correspondent-picker software observations."""
+from check_retained_ci import reviewed_workflow
 import copy
 import hashlib
 import importlib.util
@@ -114,7 +115,7 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(AssertionError):self.guard.validate(self.root,self.record)
 
     def test_ci_registers_guard_and_live_display_modes(self):
-        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/documentation.yml').read_text()
+        workflow=reviewed_workflow()
         self.assertIn('python3 tools/check_correspondents_evidence.py',workflow)
         native=workflow.split('  native_mail:',1)[1].split('  documentation:',1)[0]
         commands=[line.strip() for line in native.splitlines() if line.strip().startswith('python3 tools/probe_mail_correspondents.py ')]

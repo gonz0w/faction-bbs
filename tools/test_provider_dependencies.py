@@ -1,4 +1,5 @@
 """Qualification contracts for the explicit opt-in provider embedding package."""
+from check_retained_ci import reviewed_workflow
 import copy
 import json
 import re
@@ -73,7 +74,7 @@ class ProviderDependencies(unittest.TestCase):
             self.assertIn('--offline', command)
 
     def test_composed_operator_metadata_and_behavior_are_required_before_build(self):
-        workflow = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        workflow = reviewed_workflow()
         for job in ['provider', 'provider_operator', 'provider_client']:
             section = policy._job(workflow, job)
             for target in policy.TARGETS:
@@ -99,7 +100,7 @@ class ProviderDependencies(unittest.TestCase):
         for feature in ['delegation-verifier','delegation-verifier,durable-policy']:
             for target in policy.TARGETS:
                 self.assertIn('cargo metadata --locked --manifest-path crates/faction-provider/Cargo.toml --format-version 1 --filter-platform '+target+' --features '+feature+' > /dev/null',policy.provider_warm_commands())
-        workflow=(policy.ROOT/'.github/workflows/documentation.yml').read_text()
+        workflow=reviewed_workflow()
         for feature,job in [('delegation-verifier','provider_composed'),('delegation-verifier,durable-policy','provider_verifier_durable')]:
             section=policy._job(workflow,job)
             for command in ['cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features '+feature+' -- -D warnings','cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features '+feature+' -- --test-threads=1']:
@@ -120,7 +121,7 @@ class ProviderDependencies(unittest.TestCase):
             for command in ['cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features ' + feature + ' -- -D warnings',
                             'cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features ' + feature + ' -- --test-threads=1']:
                 self.assertIn(command, policy.operator_commands() + policy.durable_verifier_commands())
-        policy.validate_ci((policy.ROOT / '.github/workflows/documentation.yml').read_text())
+        policy.validate_ci(reviewed_workflow())
 
     def test_actual_services_selection_is_empty_default_off_and_qualified(self):
         actual = tomllib.loads(policy.MANIFEST.read_text())
@@ -132,7 +133,7 @@ class ProviderDependencies(unittest.TestCase):
                 command = ('cargo metadata --locked --manifest-path crates/faction-provider/Cargo.toml '
                            '--format-version 1 --filter-platform ' + target + ' --features ' + feature + ' > /dev/null')
                 self.assertIn(command, policy.provider_warm_commands())
-        policy.validate_ci((policy.ROOT / '.github/workflows/documentation.yml').read_text())
+        policy.validate_ci(reviewed_workflow())
 
     def test_exact_standalone_profile(self):
         policy.validate_profile(manifest(), {'workspace': {'members': ['crates/faction-files']}})
@@ -932,7 +933,7 @@ def ci_fixture():
 
 class DurableVerifierSchedulingCI(unittest.TestCase):
     def test_actual_final_pair_runs_only_in_the_required_sequential_job(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         job = policy._job(source, 'provider_verifier_durable')
         self.assertIn('    needs: [provider_operator]', job.splitlines())
         self.assertIn('    timeout-minutes: 15', job.splitlines())
@@ -1055,7 +1056,7 @@ class PreparedOperatorProofCI(unittest.TestCase):
             policy.validate_ci(client_split_ci_fixture())
 
     def test_actual_prepared_proof_follows_native_client_and_fresh_source_guard(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         client = policy._job(source, 'provider_client')
         operator = policy._job(source, 'provider_operator')
         name = 'Validate the prepared provider operator console'
@@ -1110,7 +1111,7 @@ class ProviderClientCI(unittest.TestCase):
             policy.validate_ci(joined_ci_fixture())
 
     def test_repository_runs_client_in_its_own_required_job(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         client = policy._job(source, 'provider_client')
         self.assertNotIn(native_ci_step(), policy._job(source, 'provider'))
         self.assertIn(native_ci_step(), client)
@@ -1195,11 +1196,11 @@ class ProviderCI(unittest.TestCase):
                          'source qualification must precede compilation')
 
     def test_repository_warms_all_root_graphs_before_first_offline_provider_guard(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         self.assert_root_graphs_warmed_before_source_guard(source)
 
     def test_root_warmup_cannot_be_missing_offline_unlocked_or_after_guard(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         provider = policy._job(source, 'provider')
         step = policy._step(provider, 'Warm the selected native attachment source graphs')
         block = '      - name: Warm the selected native attachment source graphs\n' + step
@@ -1218,12 +1219,12 @@ class ProviderCI(unittest.TestCase):
             self.assert_root_graphs_warmed_before_source_guard(later)
 
     def test_repository_provider_job_exists_and_is_required(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         self.assertIn('  provider:\n', source)
         policy.validate_ci(source)
 
     def test_repository_ci_exercises_explicit_blob_iq(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         job = source.split('  provider:\n', 1)[1].split('  documentation:', 1)[0]
         for target in policy.TARGETS:
             self.assertIn('--filter-platform ' + target + ' --features blob-iq > /dev/null', job)
@@ -1231,7 +1232,7 @@ class ProviderCI(unittest.TestCase):
         self.assertIn('--release --locked --features blob-iq -- --test-threads=1', job)
 
     def test_repository_ci_exercises_native_device_provider(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         self.assertIn(native_ci_step(), source)
 
     def test_native_selected_sources_and_all_targets_cannot_be_removed(self):
@@ -1329,7 +1330,7 @@ class DurableProviderProfiles(unittest.TestCase):
             policy.validate_ci(old.replace(job, ''))
 
     def test_actual_workflow_selects_both_profiles_before_compile(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         job = policy._job(source, 'provider_operator')
         for feature in ['durable-policy', 'operator']:
             self.assertIn('--features ' + feature + ' -- -D warnings', job)
@@ -1395,7 +1396,7 @@ class OperatorCIMarkerIntegration(unittest.TestCase):
         import shlex
         import subprocess
         import probe_provider_operator as probe
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         job = policy._job(source, 'provider_client')
         step = policy._step(job, 'Validate the prepared provider operator console')
         commands = policy._lines(step, {'rustup', 'cargo', 'python3', 'umask', 'mkdir', 'printf'})
@@ -1442,7 +1443,7 @@ class PreparationProfiles(unittest.TestCase):
         self.assertEqual(execute.call_count, 66)
 
     def test_current_ci_warms_preparation_before_each_first_guard_and_tests_it(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         for jobname in ['provider', 'provider_operator', 'provider_client']:
             job = policy._job(source, jobname)
             prefix = job[:job.index('          python3 tools/check_provider_dependencies.py\n')]
@@ -1455,7 +1456,7 @@ class PreparationProfiles(unittest.TestCase):
 
 class PreparationConsoleCI(unittest.TestCase):
     def test_current_client_tests_use_staged_built_binary_and_private_capture_directory(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         step = policy._step(policy._job(source, 'provider_client'), 'Validate the native authenticated attachment client')
         build = 'cargo build -p faction-client --features device-provider --bin faction-client --example device_provider_console_fixture --release --locked'
         stage = 'cp "$CARGO_TARGET_DIR/release/faction-client" "$RUNNER_TEMP/faction286-setup-OWNED/faction-client"'
@@ -1486,7 +1487,7 @@ class PreparationConsoleCI(unittest.TestCase):
 
 
     def test_own_home_tests_build_and_stage_their_own_client_and_private_inputs(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         step = policy._step(policy._job(source, 'own_home_client'), 'Validate the own-home authenticated attachment client')
         commands = [
             'cargo build -p faction-client --features own-home-provider --bin faction-client --release --locked',
@@ -1507,7 +1508,7 @@ class PreparationConsoleCI(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
 
     def test_own_home_test_without_fixture_environment_is_refused(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         step = policy._step(policy._job(source, 'own_home_client'), 'Validate the own-home authenticated attachment client')
         bare = 'cargo test -p faction-client --features own-home-provider --all-targets --release --locked -- --test-threads=1'
         actual = next(line for line in step.splitlines() if line.strip().endswith(bare))
@@ -1541,7 +1542,7 @@ class PreparationConsoleCI(unittest.TestCase):
 class PreparedOperatorCI(unittest.TestCase):
     def test_actual_operator_probe_selects_prepared_mode_only_at_the_prepared_console_step(self):
         import shlex
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         job = policy._job(source, 'provider_client')
         lines = [line.strip() for line in job.splitlines()
                  if line.strip().startswith('python3 tools/probe_provider_operator.py ')]
@@ -1555,7 +1556,7 @@ class PreparedOperatorCI(unittest.TestCase):
                 self.assertNotIn('--prepared', shlex.split(line))
 
     def test_prepared_mode_cannot_be_omitted_or_moved_to_the_native_probe(self):
-        source = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         with self.assertRaises(ValueError):
             policy.validate_ci(source.replace(' --prepared', ''))
         moved = source.replace(' --prepared', '')
@@ -1583,7 +1584,7 @@ class RetrievalRecordsProfiles(unittest.TestCase):
         with self.assertRaises(ValueError): policy.validate_profile(changed, {'workspace': {'members': []}})
 
     def test_current_ci_qualifies_both_record_profiles_before_compilation(self):
-        text = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        text = reviewed_workflow()
         policy.validate_ci(text)
         for job_name in ['provider', 'provider_operator', 'provider_client']:
             job = policy._job(text, job_name)
@@ -1614,7 +1615,7 @@ class ServicesProfiles(unittest.TestCase):
             with self.assertRaises(ValueError):policy.validate_profile(changed, {'workspace':{'members':[]}})
 
     def test_omitted_service_graph_or_validation_fails_closed_in_actual_ci(self):
-        text=(policy.ROOT/'.github/workflows/documentation.yml').read_text()
+        text=reviewed_workflow()
         for profile in ['delegation-services', 'delegation-services,durable-policy', 'delegation-services,delegation-records,durable-policy', 'delegation-issuer', 'delegation-issuer,durable-policy', 'delegation-wire', 'delegation-wire,durable-policy', 'delegation-verifier', 'delegation-verifier,durable-policy']:
             for job_name in ['provider','provider_operator']:
                 job=policy._job(text,job_name);first=job.index('          python3 tools/check_provider_dependencies.py\n')
@@ -1650,7 +1651,7 @@ class ServiceProfileSchedulingCI(unittest.TestCase):
                                                                    for command in cls.service_commands()), 1)
 
     def test_actual_service_pairs_run_once_in_operator_after_qualification_before_job_end(self):
-        text = (policy.ROOT / '.github/workflows/documentation.yml').read_text()
+        text = reviewed_workflow()
         provider = policy._job(text, 'provider')
         operator = policy._job(text, 'provider_operator')
         previous = operator.index('          python3 tools/check_provider_dependencies.py\n')
@@ -1736,7 +1737,7 @@ class QualifiedIssuerWireFeature(unittest.TestCase):
         for feature in ['delegation-wire','delegation-wire,durable-policy','delegation-verifier','delegation-verifier,durable-policy']:
             for target in policy.TARGETS:
                 self.assertIn('cargo metadata --locked --manifest-path crates/faction-provider/Cargo.toml --format-version 1 --filter-platform '+target+' --features '+feature+' > /dev/null',policy.provider_warm_commands())
-        policy.validate_ci((policy.ROOT/'.github/workflows/documentation.yml').read_text())
+        policy.validate_ci(reviewed_workflow())
     def test_codec_only_registry_sources_are_refused_outside_exact_wire_composition(self):
         import check_delegation_codec_dependencies as codec
         for key in [('httparse','1.10.1'),('form_urlencoded','1.2.2'),('percent-encoding','2.3.2')]:
@@ -1755,7 +1756,7 @@ class QualifiedIssuerWireFeature(unittest.TestCase):
 
 class SmallGetCIContract(unittest.TestCase):
     def test_small_get_step_required_before_qualification_can_pass(self):
-        source=(policy.ROOT/'.github/workflows/documentation.yml').read_text()
+        source=reviewed_workflow()
         name='Characterize one ignored small own-home Get'
         if '      - name: '+name+'\n' in source:
             source=source.replace('      - name: '+name+'\n'+policy._step(policy._job(source,'provider_composed'),name),'',1)
@@ -1764,7 +1765,7 @@ class SmallGetCIContract(unittest.TestCase):
 
 class SmallGetCIIntegrationMutations(unittest.TestCase):
     def test_exact_small_get_step_and_all_existing_profiles_remain(self):
-        source=(policy.ROOT/'.github/workflows/documentation.yml').read_text()
+        source=reviewed_workflow()
         policy.validate_ci(source)
         job=policy._job(source,'provider_composed')
         step=policy._step(job,'Characterize one ignored small own-home Get')
@@ -1775,7 +1776,7 @@ class SmallGetCIIntegrationMutations(unittest.TestCase):
         self.assertNotIn('set +e',step);self.assertNotIn('tee ',step);self.assertNotIn('cat ',step)
 
     def test_small_get_status_validator_limits_and_resources_cannot_drift(self):
-        source=(policy.ROOT/'.github/workflows/documentation.yml').read_text();name='Characterize one ignored small own-home Get'
+        source=reviewed_workflow();name='Characterize one ignored small own-home Get'
         block='      - name: '+name+'\n'+policy._step(policy._job(source,'provider_composed'),name)
         changes=[('FACTION326_STATUS=0','FACTION326_STATUS=1'),(' || FACTION326_STATUS=$?',' || true'),('90s env','120s env'),('--kill-after=5s','--kill-after=6s'),('--exact --ignored','--exact'),('--test-threads=1','--test-threads=2'),('CARGO_BUILD_JOBS: 2','CARGO_BUILD_JOBS: 3'),('RUSTUP_TOOLCHAIN: 1.96.0','RUSTUP_TOOLCHAIN: stable'),('umask 0077','umask 0022'),('mkdir -m 700','mkdir -m 755'),(' --status "$FACTION326_STATUS"',' --status 0')]
         for old,new in changes:
@@ -1785,7 +1786,7 @@ class SmallGetCIIntegrationMutations(unittest.TestCase):
             with self.assertRaises(ValueError):policy.validate_ci(changed)
 
     def test_every_old_profile_command_is_still_required_exactly_once(self):
-        source=(policy.ROOT/'.github/workflows/documentation.yml').read_text()
+        source=reviewed_workflow()
         jobs=['provider','provider_operator','provider_verifier_durable','provider_client','provider_composed','own_home_client']
         commands=[]
         for job in jobs:
@@ -1804,7 +1805,7 @@ class SmallGetCIIntegrationMutations(unittest.TestCase):
             with self.subTest(changed=command.strip()),self.assertRaises(ValueError):policy.validate_ci(source.replace(command,command.replace('--locked','--locked --offline',1),1))
 
     def test_generic_command_guard_stays_strict(self):
-        source=(policy.ROOT/'.github/workflows/documentation.yml').read_text()
+        source=reviewed_workflow()
         step=policy._step(policy._job(source,'provider_composed'),'Validate the composed attachment provider')
         with self.assertRaises(ValueError):policy._lines(step+'          true || true\n',{'cargo','python3','true'})
 

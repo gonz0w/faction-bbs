@@ -1,4 +1,5 @@
 """Exact default-off own-home dependency qualification contracts."""
+from check_retained_ci import reviewed_workflow
 import copy
 import json
 from unittest.mock import patch
@@ -52,7 +53,7 @@ class OwnHomeQualification(unittest.TestCase):
                 provider.inventory()
 
     def test_ci_warms_own_home_graph_before_compile_and_keeps_legacy_pair(self):
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         for job in ['provider', 'provider_operator', 'provider_client']:
             section = provider._job(source, job)
             prefix = section[:section.index('python3 tools/check_provider_dependencies.py')]
@@ -115,7 +116,7 @@ class OwnHomeQualification(unittest.TestCase):
 
 class OwnHomeConsoleCI(unittest.TestCase):
     def test_selected_console_proof_builds_both_real_paths_after_legacy(self):
-        source=(ROOT/'.github/workflows/documentation.yml').read_text()
+        source=reviewed_workflow()
         job=provider._job(source,'own_home_client')
         name='Validate the own-home encrypted attachment console'
         self.assertEqual(source.splitlines().count('      - name: '+name),1,
@@ -144,7 +145,7 @@ class OwnHomeCIMarkerIntegration(unittest.TestCase):
         import subprocess
         import tempfile
         import probe_device_provider_console as probe
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         step = provider._step(provider._job(source, 'own_home_client'),
                               'Validate the own-home encrypted attachment console')
         commands = provider._lines(step, {'python3', 'cargo', 'umask', 'mkdir', 'printf'})
@@ -181,7 +182,7 @@ class OwnHomeCIMarkerIntegration(unittest.TestCase):
 
 class OwnHomeGuard(unittest.TestCase):
     def test_exact_added_step_and_its_negative_mutations(self):
-        source=(ROOT/'.github/workflows/documentation.yml').read_text()
+        source=reviewed_workflow()
         provider.validate_ci(source)
         proof = provider._step(provider._job(source, 'own_home_client'),
                                'Validate the own-home encrypted attachment console')
@@ -193,7 +194,7 @@ class OwnHomeGuard(unittest.TestCase):
 class SuccessorSchedulingCI(unittest.TestCase):
     def test_successors_are_serial_replacements_with_fresh_exact_checkout_and_all_graphs(self):
         import re
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         for name, predecessor in [('provider_composed', 'provider'), ('own_home_client', 'provider_client')]:
             self.assertIn('  ' + name + ':\n', source)
             job = provider._job(source, name)
@@ -233,7 +234,7 @@ class SuccessorSchedulingCI(unittest.TestCase):
         self.assertEqual(maximum, 4)
 
     def test_full_pairs_and_own_home_validation_move_once_without_legacy_consoles(self):
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         self.assertIn('  provider_composed:\n', source)
         self.assertIn('  own_home_client:\n', source)
         composed = provider._job(source, 'provider_composed')
@@ -256,7 +257,7 @@ class SuccessorSchedulingCI(unittest.TestCase):
         self.assertEqual(source.count('      - name: Validate the own-home encrypted attachment console'), 1)
 
     def test_aggregate_requires_both_successors_even_after_skipped_or_cancelled_jobs(self):
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         job = provider._job(source, 'documentation')
         self.assertIn('    needs: [native_mail, provider, provider_operator, provider_verifier_durable, provider_client, provider_composed, own_home_client, bbs_regressions]', job.splitlines())
         self.assertIn('    if: ${{ always() }}', job.splitlines())
@@ -268,7 +269,7 @@ class SuccessorSchedulingCI(unittest.TestCase):
 
     def test_checker_rejects_the_previous_unsplit_layout(self):
         import re
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         # Before implementation this leaves the old workflow unchanged, exposing
         # the checker accepting the absent scheduling/coverage boundary.
         changed = re.sub(r'^  (?:provider_composed|own_home_client):\n.*?(?=^  [a-z_]+:|\Z)', '', source, flags=re.M | re.S)
@@ -276,7 +277,7 @@ class SuccessorSchedulingCI(unittest.TestCase):
             provider.validate_ci(changed)
 
     def test_successor_dependency_warmup_limits_and_required_results_cannot_be_bypassed(self):
-        source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        source = reviewed_workflow()
         for name, predecessor in [('provider_composed', 'provider'), ('own_home_client', 'provider_client')]:
             self.assertIn('  ' + name + ':\n', source)
             job = provider._job(source, name)
