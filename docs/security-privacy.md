@@ -167,7 +167,9 @@ No forwarded address claim or shared NAT establishes a member identity.
 ## Selected encrypted-mail and file-transfer requirements
 
 The owner rejected server-readable private mail on 2026-10-21 and selected a
-native local client. Device keys and plaintext stay on member devices; an SSH
+native local client. The [current access direction](project.md#member-access-direction)
+allows a separate XMPP app to be evaluated under the same requirements.
+Device keys and plaintext stay on member devices. An SSH
 server decrypting/rendering mail fails this requirement. Keep verified device
 enrollment, local keystore unlock, account authentication and local-board approval
 separate. Home password reset must not recover mail keys or silently add a trusted

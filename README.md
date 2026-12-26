@@ -133,7 +133,10 @@ Local rooms, files, approval stores and channels stay local. A directory entry
 in [Other BBSes](docs/other-boards.md) grants no remote membership. Visiting a
 board still requires that sysop's approval.
 
-The protocols have separate jobs:
+The [member access assessment](dev-docs/member-access.md) distinguishes working
+SSH access from protocol experiments. The goal is to use ordinary NNTP, IRC,
+XMPP and TTY clients. Further dedicated member-terminal work is deferred until
+the BBS is complete, when the need for it will be reconsidered.
 
 - **IRC/IRCv3:** Plain and ANSI chat stay local. Even when two boards have
   a `#shared` channel, `/join #shared` only joins the local one. The Rust

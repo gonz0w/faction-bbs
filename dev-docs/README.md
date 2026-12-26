@@ -10,6 +10,7 @@ roadmap, local TODO journal or agent status log replaces GitHub.
 | [Engineering policy](../PROJECT.md) | Pinned method, selected profiles, lasting choices and stronger Faction contracts. |
 | [Workflow](workflow.md) | Issue → acceptance tests → red/green/refactor → closing PR → verified issue closure. |
 | [Architecture](architecture.md) | Current component and authority contracts, not work status. |
+| [Member access](member-access.md) | What ordinary NNTP, IRC, XMPP and TTY clients can do and which paths need proof. |
 | [Invited live chat](invited-live-chat.md) | Two-board consent, origin, isolation and failure rules in a test-only model. |
 | [Invited IRC experiment](invited-irc.md) | Two linked IRC servers, private channel checks and the limits of nick-based identity. |
 | [Verified IRC fixture](verified-irc.md) | Test-only separate board processes, verified service and authenticated board origins. |
