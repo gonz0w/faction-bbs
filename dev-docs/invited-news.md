@@ -289,6 +289,49 @@ The [runner](../tools/check_single_pull.py) verifies its ownership marker and
 test count. It leaves staged build output in the owned target for disposition
 under the project's artifact-retention rules.
 
+## Controlled session-only reader
+
+The [#561 view fixture](../crates/faction-core/tests/article_session/receipt_view.rs)
+opens a complete receipt from the single-response model and pages it through
+the existing terminal renderer. Before each page, it checks the current
+session, member access, room existence, invitation generation and receipt ID.
+This board API does not provide a separate room-specific ACL. The fixture
+maps the verified peer to an anonymous paired-board origin. It shows a trust
+and lifetime notice because the paired publisher can make an incorrect
+assertion and anyone who sees the text can retain it.
+
+On macOS ARM64, five contract cases and twelve real PTY journeys passed.
+The plain and ANSI journeys used 40-by-18 terminals and exercised complete
+reading, moderation, revoked membership, expiry, removal and restore. An
+independent controlled event ended a waiting view without a member keystroke.
+The cases checked wrapping, stale input and local return. They preserved two
+local posts and the nonzero unread cursor. A revoked member was denied local
+access. PTY children were reaped and disposable fixture directories removed.
+
+The [runner](../tools/check_receipt_view.py) exercises the view on real plain
+and ANSI PTYs with controlled session events. It does not open a network
+connection or connect the reader to the #555 TLS carrier. Receipt integrity
+is supplied by the offline model. Page output is synchronous, so the test
+does not qualify service scheduling or a stalled output queue. This test-only
+view does not enable member retrieval or replies. A reply still requires a
+new local publication and separate author consent for its exact destination.
+The 16-article and 4096-byte session limits, fresh bilateral invitation and
+future-post consent rules remain in
+[ADR 0083](decisions/0083-invited-session-retention.md).
+
+To build and run the controlled fixture, select a fresh private
+`CARGO_TARGET_DIR` from the repository root. The marker identifies its owned
+test output. The runner leaves staged build output in that target for review
+under the artifact-retention rules.
+
+```sh
+umask 077
+mkdir -p "$CARGO_TARGET_DIR/tmp"
+printf '561\n' > "$CARGO_TARGET_DIR/tmp/OWNED"
+cargo +1.96.0 build --release --offline --locked -p faction-core -p faction-articles -p faction-terminal -p rustix
+python3 -B tools/check_receipt_view.py --target "$CARGO_TARGET_DIR"
+```
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)

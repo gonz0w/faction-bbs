@@ -501,3 +501,39 @@ python3 -B tools/irc_tls_probe/owner/member_run.py --terminal ansi --daemon "$BU
 
 The staged source and build products remain in the owned target. Review them
 under the project's artifact-retention rules after the trial.
+
+## Admission preflight for a full service trial
+
+The [#562 preflight](https://github.com/gonz0w/faction-bbs/issues/562) checked
+whether the single-user macOS fixture could exercise the unchanged admission
+path after the pre-authenticated #554 trial. With a private same-owner Unix
+listener, real slave PTYs on stdin and stdout, and a synthetic SSH connection
+environment, the unchanged `faction-ssh` frontend exited with status 1 in
+both plain and xterm modes. No connection was queued, no PTY output appeared,
+and terminal attributes stayed unchanged. The unchanged service
+`--check-config` accepted the canonical socket path and rejected a private
+socket path. Neither check created a socket, PID file or board state. The
+command returns before service startup checks the owner and terminal UIDs
+or binds the socket. The
+fixture closed its descriptors, reaped both processes and removed its
+temporary directory. A first sandboxed attempt was denied at Unix bind before
+the frontend ran.
+
+The [frontend](../crates/faction-access/src/frontend.rs) rejects an owner UID
+that equals its own effective UID before connecting. The
+[service configuration](../crates/faction-service/src/config.rs) fixes the
+terminal socket path, and [service startup](../crates/faction-service/src/main.rs)
+requires a terminal UID distinct from the non-root owner. During handoff, the
+service checks the kernel-observed peer UID and the
+[received terminal descriptor](../crates/faction-access/src/lib.rs) must be a
+TTY owned by that UID. These are source requirements. The failed frontend
+trial did not reach the service handoff or exercise those later checks.
+
+The #554 fixture instead created already authenticated clients and leases in
+the staged owner. A later full admission trial needs an authorized executor
+with distinct owner and terminal identities, a protected
+`/var/run/faction/terminal.sock` location and appropriately owned TTYs, while
+preserving the existing checks. [#560](https://github.com/gonz0w/faction-bbs/issues/560)
+retains the live startup, admission, shared exchange, held-work retirement and
+shutdown outcome. This preflight does not establish runtime admission or
+NetBSD behavior.
