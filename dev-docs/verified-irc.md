@@ -402,8 +402,8 @@ python3 -B tools/irc_tls_probe/owner/run.py --terminal ansi --daemon "$BUILD/erg
   --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
 ```
 
-The commands above now build the later trial described below. To reproduce
-the #548 observation itself, use the preserved source revision.
+The commands above build the #551 trial described below. To reproduce the
+#548 observation itself, use the preserved source revision.
 
 ## Scheduling during an unanswered prompt
 
@@ -441,3 +441,62 @@ contention, eight-session capacity, host headroom and NetBSD behavior remain
 unqualified. The product keeps invited IRC disabled by default. A production
 integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
 need their own checks.
+
+## Member terminal and lease trial
+
+The [#554 staging builder](../tools/irc_tls_probe/owner/member_build.py)
+copies the service and core sources into a private target. It builds a
+test-only gate into the same core dependency used by the staged service
+`Client`. Shared actions borrow that client's board and chat lease. The
+[terminal adapter](../tools/irc_tls_probe/owner/member_local.rs) routes local
+and shared input through the same client and terminal. The trial checks
+whether another local client progresses while the shared prompt waits. The
+configured connection gate checks the peer transcript before shared activity.
+Each board starts with two pre-authenticated clients.
+
+In plain and ANSI modes, two consented rounds passed on macOS ARM64. The
+member sent local text before joining and after deliberately returning to
+local chat. The fixture checked the same lease on each sweep, kept a second local client
+moving during a stalled shared write, and reported an early poll before the
+shared line arrived. Forced native connection loss while a write was pending
+retired the shared gate. The fixture rejected the stale continuation, returned
+the same member to local chat and used fresh consent in the next round. An
+unanswered prompt stayed responsive to the peer's withdrawal and a PONG. The
+controller reported closed listeners, reaped children and removed temporary
+state. Four offline member cases and a controlled quiet revocation and
+transport-cancellation case also passed.
+
+This is a staged service poll and dispatch experiment. It does not qualify
+full service startup, normal admission, helper contention, eight-session
+capacity or host headroom. The staging retains 10 ms polling and reserves one
+of 16 sweep units for the link. Normal eight-session and 5000 ms admission
+defaults remain unchanged. The fixture applies a 64-descriptor limit to each
+board child and uses the existing native TLS and queue bounds. NetBSD
+execution and shipping integration remain separate.
+
+To prepare the test, set `CARGO_TARGET_DIR` to a fresh private directory with
+an `OWNED` file and `OPENSSL_DIR` to the selected OpenSSL prefix. Use the
+qualified Ergo daemon and configuration described above. The builder prints
+the staged member-board executable and source directory after its offline
+checks. Set `TEST_BINARY` to the member-board path. Each final command starts
+an isolated loopback service and needs authorization for that trial.
+
+```sh
+umask 077
+mkdir -p "$CARGO_TARGET_DIR"
+printf '554\n' > "$CARGO_TARGET_DIR/OWNED"
+cargo +1.96.0 build --offline --locked --release --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/irc_tls_probe/owner/member_build.py
+```
+
+Set `TEST_BINARY` to the printed member-board path, then run each mode.
+
+```sh
+python3 -B tools/irc_tls_probe/owner/member_run.py --terminal plain --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+python3 -B tools/irc_tls_probe/owner/member_run.py --terminal ansi --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+```
+
+The staged source and build products remain in the owned target. Review them
+under the project's artifact-retention rules after the trial.

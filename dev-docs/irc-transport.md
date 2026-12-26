@@ -359,6 +359,8 @@ probe and paired-board withdrawal while local chat continued. Controlled
 clock advances exercised incomplete-frame and pending-write expiry. Neither
 trial exercised the full service `run` loop, eight-session capacity,
 admission or NetBSD integration.
+The [#554 staged trial](verified-irc.md#member-terminal-and-lease-trial)
+uses the service member's terminal and lease for both local and invited chat.
 The shipping service keeps the link disabled. Member-facing integration
 remains open. Reproduction details for the in-memory experiment are in its
 test source.

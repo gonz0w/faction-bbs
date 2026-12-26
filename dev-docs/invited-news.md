@@ -235,6 +235,60 @@ member interface. A reply must be a new local publication with separate
 consent for its exact destination. This experiment enables no service,
 durable checkpoint or automatic recovery.
 
+## Single-response pull over mutual TLS
+
+The [#555 fixture](../crates/faction-core/tests/article_session/single_tls.rs)
+connects the single-response model to a private loopback TLS 1.3 connection.
+Both endpoints pin the paired synthetic certificate and bind the invitation and
+response to TLS exporter material. The reader sends the test-only `X555 PULL`
+command and a bound request. The publisher returns a correlated `290` status
+with the response length, then sends one assertion and canonical article in
+fragments of at most 64 bytes. The fixture sends the article text once. Its
+private framing requires a matching paired implementation. It does not
+establish interoperability with an ordinary NNTP reader or server.
+
+The native cases passed on macOS ARM64 with Rust 1.96.0, OpenSSL 3.6.3
+libraries and the OpenSSL 4.1.0 certificate command. They exercised a
+consented pull in each direction, missing or mismatched credentials, malformed
+or uncorrelated responses, incorrect evidence and withdrawal during a partial
+response. The reader did not display a partial response. The cases also
+checked stale traffic, one-way loss, session termination and restore. The
+earlier offline suite passed 45 cases covering the session caps, export and
+receipt indexes, hidden IDs and fresh-approval rules.
+
+Authenticated challenges use five-second intervals and a deadline based on
+the challenge's send time. Most timing cases advance a controlled clock. One
+case waits across the original deadline during a blocked read and rejects the
+late response. These observations do not establish a full 15-second live
+timeout or scheduling guarantee for a deployed service. A partitioned peer
+can retain already received text until it detects loss, and disclosed text
+cannot be recalled.
+
+The endpoints have separate board and session state but run under one test
+controller. The handshake worker joined and the listener closed before the
+data phase. The runner removed its disposable board state and synthetic
+credentials after the cases. The trial does not qualify a member reader, a
+service integration or NetBSD execution. Both sysops must approve a fresh
+invitation after loss or restore. Each future article needs new author consent,
+and a reply needs its own consent for the exact destination.
+
+To repeat the isolated test, select a fresh private `CARGO_TARGET_DIR` and the
+host `OPENSSL_DIR`. The final command opens loopback listeners and requires
+authorization for the isolated trial.
+
+```sh
+umask 077
+mkdir -p "$CARGO_TARGET_DIR/tmp"
+printf '555\n' > "$CARGO_TARGET_DIR/tmp/OWNED"
+cargo +1.96.0 build --release --locked --offline -p faction-core -p faction-articles
+cargo +1.96.0 build --release --locked --offline --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/check_single_pull.py --target "$CARGO_TARGET_DIR"
+```
+
+The [runner](../tools/check_single_pull.py) verifies its ownership marker and
+test count. It leaves staged build output in the owned target for disposition
+under the project's artifact-retention rules.
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
