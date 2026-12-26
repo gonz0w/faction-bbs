@@ -329,14 +329,27 @@ text can be delivered. The idle case uses a controlled clock to model a probe
 after 30 seconds and a matching response within eight seconds. It checks late
 and stale responses, but does not serialize a PING or PONG.
 
-The service's private [`run` loop](../crates/faction-service/src/main.rs)
-uses this budget for local work and keeps the link disabled. The injected slot
-is exercised offline. The earlier
-[#489 socket experiment](../tools/irc_tls_probe/socket/tests.rs) tested native
-TLS separately. Combining these results does not establish native TLS retry
-behavior, authenticated connection handling or actual link readiness
-scheduling in the service. Keep the member-facing link disabled until those
-boundaries are implemented and verified under the service limits.
+The [#540 native scheduling experiment](../tools/irc_tls_probe/scheduled.rs)
+uses the same sweep budget with an in-memory TLS pair and a local board lease.
+The TLS handshake completes before the measured sweeps. A 512-byte pending
+write encounters short native I/O and alternating readiness while the local
+lease sends and reads messages. A sweep reserves at most one link unit and
+at most 4096 underlying bytes. The test checks the original buffer address,
+bytes and deadline across retries, then checks one complete delivery.
+Saturation prevents a native call. Injected loss, withdrawal and deadline
+expiry retire a partial write. Loss and withdrawal observed after the link
+slot is used remain pending until the next sweep. A callback from that
+exchange cannot advance a replacement connection.
+
+This run used Rust 1.96.0 and OpenSSL 3.6.3 on Darwin arm64. It used the
+existing locked `openssl` 0.10.81 crate and synthetic certificates. The
+earlier [#489 socket experiment](../tools/irc_tls_probe/socket/tests.rs)
+and the [NetBSD TLS observations](irc-tls-netbsd.md) remain separate results.
+The in-memory test does not establish live readiness scheduling or a service
+connection. The service's private [`run` loop](../crates/faction-service/src/main.rs)
+keeps the link disabled. Authenticated connection handling, native socket
+scheduling and the member terminal integration still need verification.
+Reproduction details for the host experiment are in the test source.
 
 Run the offline scheduling cases with this command.
 

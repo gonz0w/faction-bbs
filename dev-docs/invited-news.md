@@ -121,6 +121,29 @@ misstate the article's origin or consent. The owner accepted that risk for
 the approved pair under [ADR 0084](decisions/0084-paired-publisher-trust.md).
 Keep retrieval off if the current evidence or history is uncertain.
 
+## Independent byte-stream experiment
+
+The [#541 offline adapter](../crates/faction-core/tests/article_session/stream.rs)
+encodes the article and the publisher assertion as separate bounded byte
+streams. Each test frame holds at most 4096 canonical article bytes and
+111 bytes of framing. The reader decodes both streams independently,
+compares the complete records and checks the current pair, room, direction,
+generation, position and its own indexes before display. It does not receive
+the publisher's board, grant or shared mutable index. The
+[stream cases](../crates/faction-core/tests/article_session/stream_tests.rs)
+exercise fragmented input, malformed and interrupted streams, missing
+positions and stale history after removal. An incomplete or conflicting
+handoff stops the session.
+
+The test carrier supplies a publisher identity from the approved pair as
+separate context. This is a fixture assumption. The framing and article
+cannot authenticate their own source. A real carrier must authenticate the
+publisher and bind its assertion bytes to that connection. A dishonest or
+mistaken paired publisher can still misstate origin or consent under
+[ADR 0084](decisions/0084-paired-publisher-trust.md). Loss or restore still
+needs a signal to both boards. No member reader or recovery mechanism is
+enabled.
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
@@ -195,9 +218,10 @@ from the group count.
 The offline publisher and reader exercise this boundary with a trusted
 publisher and synthetic transport facts. A real transport must bind the
 publication to the configured authenticated peer and report loss to both
-endpoints. The experiment selects no encoding, NNTP extension, signature
-scheme, service or durable checkpoint. Independent loss signalling and
-network behavior after deletion of prior-session IDs remain unproved.
+endpoints. The byte-stream framing is for the offline test only. The
+experiment selects no NNTP extension, signature scheme, service or durable
+checkpoint. Independent loss signalling and network behavior after deletion
+of prior-session IDs remain unproved.
 
 ## What ran
 

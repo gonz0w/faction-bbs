@@ -3,11 +3,23 @@
 use super::*;
 
 #[derive(Clone)]
-pub(super) struct Publication(Rc<Record>);
+pub(super) struct Publication {
+    record: Rc<Record>,
+    peer: [u8; 16],
+}
 
 impl Publication {
+    pub(super) fn stream(&self) -> Result<Assertion, Failure> {
+        let mut bytes = stream::encode(&self.record)?;
+        bytes[..4].copy_from_slice(b"P541");
+        Ok(Assertion {
+            peer: self.peer,
+            bytes: std::io::Cursor::new(bytes),
+            chunk: 3,
+        })
+    }
     pub(super) fn matches(&self, record: &Record) -> bool {
-        self.0.as_ref() == record
+        self.record.as_ref() == record
     }
 }
 
@@ -74,11 +86,50 @@ impl Publisher {
             position: Some(self.exports.len()),
             wire,
         };
-        let original = Publication(Rc::new(record.clone()));
+        let original = Publication {
+            record: Rc::new(record.clone()),
+            peer: PEERS[self.side],
+        };
         Ok(Delivery {
             authenticated: Some(Rc::new(record.clone())),
             record,
             original: Some(original),
         })
+    }
+}
+
+// Owned bytes plus the publisher identity supplied by the synthetic carrier.
+// Only Publication::stream can construct this reader. It holds no board/grant
+// or shared pointer. A real carrier must establish this binding independently.
+pub(in crate::model::independent) struct Assertion {
+    peer: [u8; 16],
+    bytes: std::io::Cursor<Vec<u8>>,
+    chunk: usize,
+}
+impl Assertion {
+    pub(super) fn peer(&self) -> [u8; 16] {
+        self.peer
+    }
+    // Narrow fault injection never issues a new carrier or publication.
+    pub(in crate::model::independent) fn fault(&mut self, fault: usize) {
+        let bytes = self.bytes.get_mut();
+        match fault {
+            0 => bytes.clear(),
+            1 => {
+                bytes.pop();
+            }
+            2 => bytes.push(0),
+            3 => bytes[..4].copy_from_slice(b"A541"),
+            4 => self.peer = [0; 16],
+            5 => bytes[111] ^= 1,
+            _ => panic!("unknown test fault"),
+        }
+    }
+}
+impl std::io::Read for Assertion {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        assert!(buffer.len() <= 111);
+        let limit = buffer.len().min(self.chunk);
+        std::io::Read::read(&mut self.bytes, &mut buffer[..limit])
     }
 }
