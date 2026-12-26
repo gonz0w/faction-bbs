@@ -34,7 +34,7 @@ impl Link {
         })
     }
 
-    fn now(&self) -> u64 {
+    pub fn now(&self) -> u64 {
         self.origin.elapsed().as_millis() as u64
     }
 
@@ -154,6 +154,17 @@ impl Link {
             .socket()
             .shutdown(std::net::Shutdown::Both)
             .unwrap();
+    }
+
+    // Synthetic elapsed time on this disposable link only.
+    pub fn elapse(&mut self, ms: u64) {
+        self.origin -= Duration::from_millis(ms);
+    }
+
+    pub fn partial_frame(&mut self) {
+        assert!(self.ep.received.is_empty());
+        self.ep.received.extend_from_slice(b"PING :unfinished");
+        self.ep.frame_started = Some(self.now());
     }
 
     pub fn inject_coalesced(&mut self) {

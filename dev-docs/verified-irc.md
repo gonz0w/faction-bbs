@@ -365,11 +365,13 @@ for the child. The controller reported the listener closed, processes reaped
 and temporary state removed. Earlier ANSI attempts timed out at child exit and
 are recorded in the issue. The corrected run retains the same timeout.
 
-While the script waits for shared terminal input or a phase barrier, it
-pauses native reads and timer checks. The service still dispatches local
+In this trial, the script paused native reads and timer checks while waiting
+for shared terminal input or a phase barrier. The service still dispatched local
 input during these waits with an open link. A slow participant could delay
-detection of peer loss. **Full service scheduling is a no-go** until the link
-can monitor loss and enforce deadlines independently of those waits.
+detection of peer loss. At that point, full service scheduling remained a
+no-go until the link could monitor loss and enforce deadlines independently
+of those waits. The original fixture is preserved at
+[`8d9f2c2`](https://github.com/gonz0w/faction-bbs/tree/8d9f2c24bc7865eac43c3ef5061f9a56076a2595/tools/irc_tls_probe/owner).
 This trial exercises the extracted dispatch body. It does not qualify
 the full owner `run` loop, eight concurrent sessions, admission,
 credential helpers, idle operation or resource headroom. It does not establish
@@ -399,3 +401,43 @@ python3 -B tools/irc_tls_probe/owner/run.py --terminal plain --daemon "$BUILD/er
 python3 -B tools/irc_tls_probe/owner/run.py --terminal ansi --daemon "$BUILD/ergo-darwin" \
   --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
 ```
+
+The commands above now build the later trial described below. To reproduce
+the #548 observation itself, use the preserved source revision.
+
+## Scheduling during an unanswered prompt
+
+The authorized [#551 trial](https://github.com/gonz0w/faction-bbs/issues/551)
+continued the staged service poll-loop experiment on macOS ARM64. It kept one
+subscriber's shared prompt unanswered while the same board's local terminal
+sent and displayed a separate local line. The shared link sent an idle probe,
+checked the matching PONG and then observed withdrawal by the paired board.
+The configured gate checked the withdrawal before retiring the exchange.
+The delayed prompt did not need another keystroke for that retirement.
+
+Both plain and ANSI modes passed two consented rounds in each direction. The
+controller checked the local and shared terminals for unintended relay. Each
+board child used a 64-descriptor limit. The controller reported the listener
+closed, child processes reaped and temporary state removed after each run.
+An initial plain run reached the slow prompt but did not confirm the PONG.
+An offline case reproduced rejection of a valid PONG whose final parameter
+omitted the optional colon. The corrected check accepts either spelling while
+checking the exact service origin and probe token. The later plain and ANSI
+runs passed.
+
+The [controlled tests](../tools/irc_tls_probe/owner/waits.rs) first exposed
+the paused deadline and unread socket at an unanswered prompt. The updated
+dispatch checks the link on those waits. The live fixture also injected an
+incomplete frame and a pending native write, advanced the fixture clock to
+their five-second deadlines and checked that each link stopped. The clock
+advance also made the live idle probe due. These are controlled time events,
+not a measurement of a full 30-second idle interval. The test driver has a
+35-second wall-clock bound for each scripted round.
+
+This remains a test-only extraction of the service poll and dispatch body.
+The local client is pre-authenticated and the shared prompt uses a second
+handle to the same board database. Full service startup, admission, helper
+contention, eight-session capacity, host headroom and NetBSD behavior remain
+unqualified. The product keeps invited IRC disabled by default. A production
+integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
+need their own checks.
