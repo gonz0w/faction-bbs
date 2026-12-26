@@ -157,7 +157,9 @@ the BBS is complete, when the need for it will be reconsidered.
   IRC service.
 - **Netnews/NNTP:** room posts already have a bounded
   [article format](docs/article-profile.md), Unicode subjects and offline INN
-  validation. A [loopback research fixture](dev-docs/invited-news.md) exchanged
+  validation. [An unmodified slrn reader](dev-docs/member-newsreader.md) read
+  one local article through an isolated read-only adapter. A separate
+  [loopback research fixture](dev-docs/invited-news.md) exchanged
   a consented post and reply between two independent boards. Member peering and
   news-provider subscriptions remain planned.
 - **XMPP/OMEMO:** optional [manual encrypted private mail](docs/online-mail.md),
