@@ -1,4 +1,5 @@
 """Saved unread/visit evidence must reject incomplete or overstated acceptance."""
+from check_retained_ci import reviewed_workflow
 import copy,hashlib,json,unittest
 from unittest.mock import patch
 import check_unread_mail_evidence as check
@@ -71,7 +72,7 @@ class UnreadEvidence(unittest.TestCase):
         bad=copy.deepcopy(data);bad['routes']['host']['visit_unicode']['unicode']=False
         with self.assertRaises(AssertionError):check.validate(bad,lambda n,h:b'source')
     def test_required_ci_includes_the_real_unread_probe(self):
-        workflow=(check.ROOT/'.github/workflows/documentation.yml').read_text()
+        workflow=reviewed_workflow()
         self.assertIn('python3 tools/probe_unread_mail.py --client',workflow)
         self.assertIn('python3 tools/check_unread_mail_evidence.py',workflow)
 if __name__=='__main__':unittest.main()

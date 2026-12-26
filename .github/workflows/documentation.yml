@@ -37,40 +37,40 @@ jobs:
           cargo fmt --all -- --check
           python3 tools/check_omemo_dependencies.py
           cargo clippy -p faction-client -p faction-omemo --features faction-client/native-mail --all-targets --release --locked -- -D warnings
-          cargo test -p faction-client -p faction-omemo --features faction-client/native-mail --all-targets --release --locked -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-dd748b4260c6d877 -- cargo test -p faction-client -p faction-omemo --features faction-client/native-mail --all-targets --release --locked -- --test-threads=1
           cargo build -p faction-client --features native-mail --bin faction-client --example checkpoint_ui_fixture --release --locked
-          python3 tools/probe_checkpoint_ui.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture"
-          python3 tools/probe_unread_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --output "$RUNNER_TEMP/local-unread-mail.json"
+          python3 -B tools/temper/run_retained.py probe_checkpoint_ui-9a0f773d97f2a405 -- python3 tools/probe_checkpoint_ui.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture"
+          python3 -B tools/temper/run_retained.py probe_unread_mail-300b6c598bf498c4 -- python3 tools/probe_unread_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --output "$RUNNER_TEMP/local-unread-mail.json"
           mkdir -m 700 "$RUNNER_TEMP/inbox-owned"
           printf '%s\n' 'Owned issue219 inbox controls' > "$RUNNER_TEMP/inbox-owned/OWNERSHIP"
-          python3 tools/probe_mail_inbox.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --owned-root "$RUNNER_TEMP/inbox-owned" --output "$RUNNER_TEMP/inbox-native.json"
-          python3 tools/probe_picker_home_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --unsupported --output "$RUNNER_TEMP/picker-native-only.json"
+          python3 -B tools/temper/run_retained.py probe_mail_inbox-26b8e46261eff288 -- python3 tools/probe_mail_inbox.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --owned-root "$RUNNER_TEMP/inbox-owned" --output "$RUNNER_TEMP/inbox-native.json"
+          python3 -B tools/temper/run_retained.py probe_picker_home_mail-8611d90cd51adc46 -- python3 tools/probe_picker_home_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --unsupported --output "$RUNNER_TEMP/picker-native-only.json"
           cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu --features faction-client/network-mail > /dev/null
           cargo metadata --locked --format-version 1 --filter-platform aarch64-unknown-netbsd --features faction-client/network-mail > /dev/null
           cargo metadata --locked --format-version 1 --filter-platform aarch64-apple-darwin --features faction-client/network-mail > /dev/null
           python3 tools/check_network_mail_dependencies.py
           python3 tools/check_xmpp_transport_dependencies.py
           cargo clippy -p faction-client -p faction-omemo --features faction-client/network-mail --all-targets --release --locked -- -D warnings
-          cargo test -p faction-client -p faction-omemo --features faction-client/network-mail --all-targets --release --locked -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-a414035084a671d9 -- cargo test -p faction-client -p faction-omemo --features faction-client/network-mail --all-targets --release --locked -- --test-threads=1
           cargo build -p faction-client --features network-mail --bin faction-client --example checkpoint_ui_fixture --example home_mail_fixture --example mail_reply_fixture --example mail_correspondents_fixture --release --locked
           mkdir -m 700 "$RUNNER_TEMP/reply-owned"
           printf 'CI owned reply fixtures\n' > "$RUNNER_TEMP/reply-owned/OWNED"
-          python3 tools/probe_mail_reply.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_reply_fixture" --owned-root "$RUNNER_TEMP/reply-owned" --output "$RUNNER_TEMP/reply-classic.json"
-          python3 tools/probe_mail_reply.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_reply_fixture" --owned-root "$RUNNER_TEMP/reply-owned" --unicode --output "$RUNNER_TEMP/reply-unicode.json"
+          python3 -B tools/temper/run_retained.py probe_mail_reply-9f3a3a83c52b31d1 -- python3 tools/probe_mail_reply.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_reply_fixture" --owned-root "$RUNNER_TEMP/reply-owned" --output "$RUNNER_TEMP/reply-classic.json"
+          python3 -B tools/temper/run_retained.py probe_mail_reply-d4b1fb1d19948f24 -- python3 tools/probe_mail_reply.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_reply_fixture" --owned-root "$RUNNER_TEMP/reply-owned" --unicode --output "$RUNNER_TEMP/reply-unicode.json"
           mkdir -m 700 "$RUNNER_TEMP/correspondents-owned"
           printf 'CI owned correspondent fixtures\n' > "$RUNNER_TEMP/correspondents-owned/OWNED"
-          python3 tools/probe_mail_correspondents.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_correspondents_fixture" --owned-root "$RUNNER_TEMP/correspondents-owned" --output "$RUNNER_TEMP/correspondents-classic.json"
-          python3 tools/probe_mail_correspondents.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_correspondents_fixture" --owned-root "$RUNNER_TEMP/correspondents-owned" --unicode --output "$RUNNER_TEMP/correspondents-unicode.json"
-          python3 tools/probe_mail_inbox.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --owned-root "$RUNNER_TEMP/inbox-owned" --online --output "$RUNNER_TEMP/inbox-network.json"
-          python3 tools/probe_inbox_exchange.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --owned-root "$RUNNER_TEMP/inbox-owned" --name exchange-network
-          python3 tools/probe_home_ui.py --client "$CARGO_TARGET_DIR/release/faction-client" --checkpoint-fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --mail-fixture "$CARGO_TARGET_DIR/release/examples/home_mail_fixture"
-          python3 tools/probe_home_archive_ui.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --output "$RUNNER_TEMP/archive-ui.json"
-          python3 tools/probe_picker_home_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --checkpoint-fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --mail-fixture "$CARGO_TARGET_DIR/release/examples/home_mail_fixture" --output "$RUNNER_TEMP/picker-home-mail.json"
+          python3 -B tools/temper/run_retained.py probe_mail_correspondents-c9586c9871d24532 -- python3 tools/probe_mail_correspondents.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_correspondents_fixture" --owned-root "$RUNNER_TEMP/correspondents-owned" --output "$RUNNER_TEMP/correspondents-classic.json"
+          python3 -B tools/temper/run_retained.py probe_mail_correspondents-5c28870d96e045f2 -- python3 tools/probe_mail_correspondents.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/mail_correspondents_fixture" --owned-root "$RUNNER_TEMP/correspondents-owned" --unicode --output "$RUNNER_TEMP/correspondents-unicode.json"
+          python3 -B tools/temper/run_retained.py probe_mail_inbox-3b854523488a9001 -- python3 tools/probe_mail_inbox.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --owned-root "$RUNNER_TEMP/inbox-owned" --online --output "$RUNNER_TEMP/inbox-network.json"
+          python3 -B tools/temper/run_retained.py probe_inbox_exchange-4a6f4b5db7dc85e6 -- python3 tools/probe_inbox_exchange.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --owned-root "$RUNNER_TEMP/inbox-owned" --name exchange-network
+          python3 -B tools/temper/run_retained.py probe_home_ui-dfde61ecd81dee31 -- python3 tools/probe_home_ui.py --client "$CARGO_TARGET_DIR/release/faction-client" --checkpoint-fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --mail-fixture "$CARGO_TARGET_DIR/release/examples/home_mail_fixture"
+          python3 -B tools/temper/run_retained.py probe_home_archive_ui-a66510ad8f43fbf8 -- python3 tools/probe_home_archive_ui.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --output "$RUNNER_TEMP/archive-ui.json"
+          python3 -B tools/temper/run_retained.py probe_picker_home_mail-519521a5b5aeab8e -- python3 tools/probe_picker_home_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --checkpoint-fixture "$CARGO_TARGET_DIR/release/examples/checkpoint_ui_fixture" --mail-fixture "$CARGO_TARGET_DIR/release/examples/home_mail_fixture" --output "$RUNNER_TEMP/picker-home-mail.json"
           cargo fmt --manifest-path crates/faction-xmpp/Cargo.toml -- --check
           cargo clippy --manifest-path crates/faction-xmpp/Cargo.toml --all-targets --release --locked -- -D warnings
-          cargo test --manifest-path crates/faction-xmpp/Cargo.toml --all-targets --release --locked
+          python3 -B tools/temper/run_retained.py cargo-121eaddcbd2b9942 -- cargo test --manifest-path crates/faction-xmpp/Cargo.toml --all-targets --release --locked
           cargo build --manifest-path crates/faction-xmpp/Cargo.toml --example transport_fixture --release --locked
-          python3 tools/probe_home_transport.py --binary "$CARGO_TARGET_DIR/release/examples/transport_fixture"
+          python3 -B tools/temper/run_retained.py probe_home_transport-de5b9d7f972baa4d -- python3 tools/probe_home_transport.py --binary "$CARGO_TARGET_DIR/release/examples/transport_fixture"
   provider:
     name: Optional attachment provider
     runs-on: ubuntu-24.04
@@ -168,15 +168,15 @@ jobs:
           python3 tools/check_provider_dependencies.py
           cargo fmt --manifest-path crates/faction-provider/Cargo.toml -- --check
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-4a0276aaa9dfd2e4 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features blob-iq -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features blob-iq -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-ea98a2c7a7fe4438 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features blob-iq -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features preparation -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features preparation -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-83334d655b5065f9 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features preparation -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-records -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-records -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-d0468e8f49faa95b -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-records -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-records,durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-records,durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-b51dcf7ba2e453fc -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-records,durable-policy -- --test-threads=1
       - name: Validate the isolated transport and provider authority research
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/faction-provider
@@ -186,13 +186,13 @@ jobs:
           python3 tools/check_xmpp_transport_dependencies.py
           cargo fmt --manifest-path experiments/208-xmpp-transport/Cargo.toml -- --check
           cargo clippy --manifest-path experiments/208-xmpp-transport/Cargo.toml --all-targets --release --locked -- -D warnings
-          cargo test --manifest-path experiments/208-xmpp-transport/Cargo.toml --all-targets --release --locked
+          python3 -B tools/temper/run_retained.py cargo-71381ac06a56efd0 -- cargo test --manifest-path experiments/208-xmpp-transport/Cargo.toml --all-targets --release --locked
           cargo build --manifest-path experiments/208-xmpp-transport/Cargo.toml --release --locked
-          python3 tools/probe_xmpp_transport.py --binary "$CARGO_TARGET_DIR/release/faction-xmpp-probe"
+          python3 -B tools/temper/run_retained.py probe_xmpp_transport-af0a334d66773f10 -- python3 tools/probe_xmpp_transport.py --binary "$CARGO_TARGET_DIR/release/faction-xmpp-probe"
           python3 tools/check_provider_auth_dependencies.py
           cargo fmt --manifest-path experiments/270-provider-auth/Cargo.toml -- --check
           cargo clippy --manifest-path experiments/270-provider-auth/Cargo.toml --all-targets --release --locked -- -D warnings
-          cargo test --manifest-path experiments/270-provider-auth/Cargo.toml --release --locked -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-eff3a75e864318d8 -- cargo test --manifest-path experiments/270-provider-auth/Cargo.toml --release --locked -- --test-threads=1
   provider_client:
     name: Optional authenticated provider client
     runs-on: ubuntu-24.04
@@ -297,10 +297,10 @@ jobs:
           cp "$CARGO_TARGET_DIR/release/faction-client" "$RUNNER_TEMP/faction286-setup-OWNED/faction-client"
           sha256sum "$RUNNER_TEMP/faction286-setup-OWNED/faction-client"
           mkdir -m 700 "$RUNNER_TEMP/faction286-setup-OWNED/captures"
-          env FACTION_SETUP_CLIENT_EXE="$RUNNER_TEMP/faction286-setup-OWNED/faction-client" FACTION_SETUP_CAPTURE_DIR="$RUNNER_TEMP/faction286-setup-OWNED/captures" cargo test -p faction-client --features device-provider --all-targets --release --locked -- --test-threads=1
+          env FACTION_SETUP_CLIENT_EXE="$RUNNER_TEMP/faction286-setup-OWNED/faction-client" FACTION_SETUP_CAPTURE_DIR="$RUNNER_TEMP/faction286-setup-OWNED/captures" python3 -B tools/temper/run_retained.py cargo-036edd57c761e2ad -- cargo test -p faction-client --features device-provider --all-targets --release --locked -- --test-threads=1
           mkdir -m 700 "$RUNNER_TEMP/faction280-console-OWNED"
           printf '%s\n' 'Owned authenticated-provider console proof' > "$RUNNER_TEMP/faction280-console-OWNED/OWNED"
-          python3 tools/probe_device_provider_console.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/device_provider_console_fixture" --owned-root "$RUNNER_TEMP/faction280-console-OWNED" --openssl openssl --output "$RUNNER_TEMP/faction280-console-OWNED/result.json"
+          python3 -B tools/temper/run_retained.py probe_device_provider_console-277211b2fb1d79f5 -- python3 tools/probe_device_provider_console.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/device_provider_console_fixture" --owned-root "$RUNNER_TEMP/faction280-console-OWNED" --openssl openssl --output "$RUNNER_TEMP/faction280-console-OWNED/result.json"
       - name: Validate the prepared provider operator console
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/faction-provider
@@ -313,7 +313,7 @@ jobs:
           umask 077
           mkdir -m 700 "$RUNNER_TEMP/faction284-console-OWNED"
           printf '%s\n' 'Owned maintained-provider operator proof' > "$RUNNER_TEMP/faction284-console-OWNED/OWNED"
-          python3 tools/probe_provider_operator.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/device_provider_console_fixture" --operator "$CARGO_TARGET_DIR/release/faction-provider" --owned-root "$RUNNER_TEMP/faction284-console-OWNED" --openssl openssl --output "$RUNNER_TEMP/faction284-console-OWNED/result.json" --prepared
+          python3 -B tools/temper/run_retained.py probe_provider_operator-eeb496c4d0f05112 -- python3 tools/probe_provider_operator.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/device_provider_console_fixture" --operator "$CARGO_TARGET_DIR/release/faction-provider" --owned-root "$RUNNER_TEMP/faction284-console-OWNED" --openssl openssl --output "$RUNNER_TEMP/faction284-console-OWNED/result.json" --prepared
   provider_operator:
     name: Optional durable provider operator
     runs-on: ubuntu-24.04
@@ -404,23 +404,23 @@ jobs:
           python3 tools/check_provider_dependencies.py
           cargo fmt --manifest-path crates/faction-provider/Cargo.toml -- --check
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-057a4e9fe520be58 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features durable-policy -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features operator -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features operator -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-13bc75f3a213211e -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features operator -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-services -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-services -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-7eddbbe3084f84f7 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-services -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-services,durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-services,durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-1b4b3158f04da32e -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-services,durable-policy -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-services,delegation-records,durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-services,delegation-records,durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-fded0328c3117a6d -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-services,delegation-records,durable-policy -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-issuer -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-issuer -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-4f033a2dadb0bdbd -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-issuer -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-issuer,durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-issuer,durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-6fde3f60f00a8584 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-issuer,durable-policy -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-wire -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-wire -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-ccbf7dba45b4ce45 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-wire -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-wire,durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-wire,durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-e0c02717520677d1 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-wire,durable-policy -- --test-threads=1
   provider_verifier_durable:
     name: Optional durable retrieval verifier
     needs: [provider_operator]
@@ -511,7 +511,7 @@ jobs:
           cargo metadata --locked --manifest-path crates/faction-provider/Cargo.toml --format-version 1 --filter-platform aarch64-apple-darwin --features operator,delegation-verifier > /dev/null
           python3 tools/check_provider_dependencies.py
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-verifier,durable-policy -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-verifier,durable-policy -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-51d5718e0b1fe93a -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-verifier,durable-policy -- --test-threads=1
   provider_composed:
     name: Optional composed attachment provider
     needs: [provider]
@@ -608,9 +608,9 @@ jobs:
         run: |
           python3 tools/check_provider_dependencies.py
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features delegation-verifier -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-verifier -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-071cead17f3f7922 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features delegation-verifier -- --test-threads=1
           cargo clippy --manifest-path crates/faction-provider/Cargo.toml --all-targets --release --locked --features operator,delegation-verifier -- -D warnings
-          cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features operator,delegation-verifier -- --test-threads=1
+          python3 -B tools/temper/run_retained.py cargo-b8080bac3df43c30 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --release --locked --features operator,delegation-verifier -- --test-threads=1
       - name: Characterize one ignored small own-home Get
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/faction-provider
@@ -623,7 +623,7 @@ jobs:
           printf '%s\n' 'Owned one-shot small Get characterization' > "$FACTION326_ROOT/OWNED"
           mkdir -m 700 "$FACTION326_ROOT/capture321" "$FACTION326_ROOT/capture318" "$FACTION326_ROOT/core" "$FACTION326_ROOT/tmp"
           FACTION326_STATUS=0
-          timeout --signal=TERM --kill-after=5s 90s env FACTION321_CAPTURE_DIR="$FACTION326_ROOT/capture321" FACTION318_CAPTURE_DIR="$FACTION326_ROOT/capture318" FACTION322_CORE_FIXTURE_RETENTION="$FACTION326_ROOT/core" TMPDIR="$FACTION326_ROOT/tmp" cargo test --manifest-path crates/faction-provider/Cargo.toml --features operator,delegation-verifier --lib --release --locked --offline authority::services::publication::tests::composed_loop_tests::characterize_one_small_get_through_both_maintained_loops -- --exact --ignored --nocapture --test-threads=1 > "$FACTION326_ROOT/stdout.log" 2> "$FACTION326_ROOT/stderr.log" || FACTION326_STATUS=$?
+          timeout --signal=TERM --kill-after=5s 90s env FACTION321_CAPTURE_DIR="$FACTION326_ROOT/capture321" FACTION318_CAPTURE_DIR="$FACTION326_ROOT/capture318" FACTION322_CORE_FIXTURE_RETENTION="$FACTION326_ROOT/core" TMPDIR="$FACTION326_ROOT/tmp" python3 -B tools/temper/run_retained.py cargo-2047aaa2266fa724 -- cargo test --manifest-path crates/faction-provider/Cargo.toml --features operator,delegation-verifier --lib --release --locked --offline authority::services::publication::tests::composed_loop_tests::characterize_one_small_get_through_both_maintained_loops -- --exact --ignored --nocapture --test-threads=1 > "$FACTION326_ROOT/stdout.log" 2> "$FACTION326_ROOT/stderr.log" || FACTION326_STATUS=$?
           python3 tools/check_small_get_observation.py --status "$FACTION326_STATUS" --stdout "$FACTION326_ROOT/stdout.log" --stderr "$FACTION326_ROOT/stderr.log"
   own_home_client:
     name: Optional own-home attachment client
@@ -719,7 +719,7 @@ jobs:
           CARGO_BUILD_JOBS: 2
           RUSTUP_TOOLCHAIN: 1.96.0
         run: |
-          python3 -m unittest discover -s tools -p test_own_home_dependencies.py
+          python3 -B tools/temper/run_retained.py unittest-4b150b28ea705a49 -- python3 -m unittest discover -s tools -p test_own_home_dependencies.py
           python3 tools/check_provider_dependencies.py
           cargo clippy -p faction-client --features own-home-provider --all-targets --release --locked -- -D warnings
           cargo build -p faction-client --features own-home-provider --bin faction-client --release --locked
@@ -729,7 +729,7 @@ jobs:
           cp "$CARGO_TARGET_DIR/release/faction-client" "$RUNNER_TEMP/faction322-setup-OWNED/faction-client"
           sha256sum "$RUNNER_TEMP/faction322-setup-OWNED/faction-client"
           mkdir -m 700 "$RUNNER_TEMP/faction322-setup-OWNED/captures"
-          env FACTION_SETUP_CLIENT_EXE="$RUNNER_TEMP/faction322-setup-OWNED/faction-client" FACTION_SETUP_CAPTURE_DIR="$RUNNER_TEMP/faction322-setup-OWNED/captures" cargo test -p faction-client --features own-home-provider --all-targets --release --locked -- --test-threads=1
+          env FACTION_SETUP_CLIENT_EXE="$RUNNER_TEMP/faction322-setup-OWNED/faction-client" FACTION_SETUP_CAPTURE_DIR="$RUNNER_TEMP/faction322-setup-OWNED/captures" python3 -B tools/temper/run_retained.py cargo-6359254f13ed984a -- cargo test -p faction-client --features own-home-provider --all-targets --release --locked -- --test-threads=1
       - name: Validate the own-home encrypted attachment console
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/faction-provider
@@ -743,7 +743,7 @@ jobs:
           umask 077
           mkdir -m 700 "$RUNNER_TEMP/faction322-console-OWNED"
           printf '%s\n' 'Owned authenticated-provider console proof' > "$RUNNER_TEMP/faction322-console-OWNED/OWNED"
-          python3 tools/probe_device_provider_console.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/device_provider_console_fixture" --operator "$CARGO_TARGET_DIR/release/faction-provider" --route own-home --owned-root "$RUNNER_TEMP/faction322-console-OWNED" --openssl openssl --output "$RUNNER_TEMP/faction322-console-OWNED/result.json"
+          python3 -B tools/temper/run_retained.py probe_device_provider_console-dcb9bfe037a0d5b1 -- python3 tools/probe_device_provider_console.py --client "$CARGO_TARGET_DIR/release/faction-client" --fixture "$CARGO_TARGET_DIR/release/examples/device_provider_console_fixture" --operator "$CARGO_TARGET_DIR/release/faction-provider" --route own-home --owned-root "$RUNNER_TEMP/faction322-console-OWNED" --openssl openssl --output "$RUNNER_TEMP/faction322-console-OWNED/result.json"
   bbs_regressions:
     name: BBS regressions
     needs: [own_home_client]
@@ -789,7 +789,7 @@ jobs:
           cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -fanalyzer -I/usr/include/lua5.4 -fsyntax-only native/faction-doors/main.c
           sudo install -d -o root -g root -m 755 "$RUNNER_TEMP/faction-door-fixtures"
           sudo install -o root -g root -m 644 doors/examples/*.lua tools/fixtures/lua-doors/*.lua "$RUNNER_TEMP/faction-door-fixtures/"
-          python3 tools/smoke_lua_worker.py --binary "$RUNNER_TEMP/faction-doors" --scripts "$RUNNER_TEMP/faction-door-fixtures"
+          python3 -B tools/temper/run_retained.py smoke_lua_worker-6447979783e91b9e -- python3 tools/smoke_lua_worker.py --binary "$RUNNER_TEMP/faction-doors" --scripts "$RUNNER_TEMP/faction-door-fixtures"
       - name: Validate the local Rust core and real terminal flow
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/faction-target
@@ -803,11 +803,11 @@ jobs:
           cargo fmt --manifest-path experiments/055-shared-ui/Cargo.toml -- --check
           python3 tools/check_ui_dependencies.py
           CARGO_TARGET_DIR="$CARGO_TARGET_DIR/ui" cargo clippy --manifest-path experiments/055-shared-ui/Cargo.toml --all-targets --release --locked -- -D warnings
-          CARGO_TARGET_DIR="$CARGO_TARGET_DIR/ui" cargo test --manifest-path experiments/055-shared-ui/Cargo.toml --release --locked
+          CARGO_TARGET_DIR="$CARGO_TARGET_DIR/ui" python3 -B tools/temper/run_retained.py cargo-c3b7e63c09dd39f5 -- cargo test --manifest-path experiments/055-shared-ui/Cargo.toml --release --locked
           CARGO_TARGET_DIR="$CARGO_TARGET_DIR/ui" cargo build --manifest-path experiments/055-shared-ui/Cargo.toml --release --locked
           python3 tools/check_headroom_dependencies.py
           CARGO_TARGET_DIR="$CARGO_TARGET_DIR/headroom" cargo clippy --manifest-path experiments/058-headroom/Cargo.toml --all-targets --release --locked -- -D warnings
-          CARGO_TARGET_DIR="$CARGO_TARGET_DIR/headroom" cargo test --manifest-path experiments/058-headroom/Cargo.toml --release --locked
+          CARGO_TARGET_DIR="$CARGO_TARGET_DIR/headroom" python3 -B tools/temper/run_retained.py cargo-2b7b596db0baf8e8 -- cargo test --manifest-path experiments/058-headroom/Cargo.toml --release --locked
           CARGO_TARGET_DIR="$CARGO_TARGET_DIR/headroom" cargo build --manifest-path experiments/058-headroom/Cargo.toml --release --locked
           python3 tools/check_transport_dependencies.py
           CARGO_TARGET_DIR="$CARGO_TARGET_DIR/transport" cargo clippy --manifest-path experiments/058-transport-memory/Cargo.toml --all-targets --release --locked -- -D warnings
@@ -817,13 +817,13 @@ jobs:
           CARGO_TARGET_DIR="$CARGO_TARGET_DIR/shared" cargo build --manifest-path experiments/055-shared-board/Cargo.toml --release --locked
           python3 tools/check_rust_dependencies.py
           cargo clippy --workspace --all-targets --release --locked -- -D warnings
-          cargo test --workspace --locked --release
+          python3 -B tools/temper/run_retained.py cargo-419a353277fdbcb2 -- cargo test --workspace --locked --release
           cargo build --workspace --locked --release
-          python3 tools/probe_picker_home_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --unsupported --output "$RUNNER_TEMP/picker-default-off.json"
-          python3 tools/probe_native_mail.py --client "$CARGO_TARGET_DIR/release/faction-client"
-          python3 tools/smoke_local_vault_launcher.py "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py probe_picker_home_mail-aa906b9ec7535308 -- python3 tools/probe_picker_home_mail.py --client "$CARGO_TARGET_DIR/release/faction-client" --unsupported --output "$RUNNER_TEMP/picker-default-off.json"
+          python3 -B tools/temper/run_retained.py probe_native_mail-6e47cf8733290657 -- python3 tools/probe_native_mail.py --client "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py smoke_local_vault_launcher-af36094498d2621b -- python3 tools/smoke_local_vault_launcher.py "$CARGO_TARGET_DIR/release/faction-client"
           cargo build -p faction-core --example playground_seed --release --locked
-          python3 tools/smoke_playground_seed.py "$CARGO_TARGET_DIR/release/examples/playground_seed"
+          python3 -B tools/temper/run_retained.py smoke_playground_seed-bef4838e79ce2137 -- python3 tools/smoke_playground_seed.py "$CARGO_TARGET_DIR/release/examples/playground_seed"
           cargo build -p faction-terminal --examples --release --locked
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/base --output "$RUNNER_TEMP/menu-base.svg"
           cmp docs/images/menu-base.svg "$RUNNER_TEMP/menu-base.svg"
@@ -831,69 +831,69 @@ jobs:
           cmp docs/images/menu-autumn.svg "$RUNNER_TEMP/menu-autumn.svg"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/base --columns 40 --output "$RUNNER_TEMP/menu-compact.svg"
           cmp docs/images/menu-compact.svg "$RUNNER_TEMP/menu-compact.svg"
-          python3 tools/smoke_operator.py "$CARGO_TARGET_DIR/release/faction-sysop"
-          python3 tools/smoke_operator_health.py "$CARGO_TARGET_DIR/release/faction-sysop"
-          python3 tools/smoke_passport.py "$CARGO_TARGET_DIR/release/faction-client"
-          python3 tools/smoke_connection_desk.py "$CARGO_TARGET_DIR/release/faction-client"
-          python3 tools/smoke_travel.py "$CARGO_TARGET_DIR/release/faction-client"
-          python3 tools/smoke_board_launcher.py "$CARGO_TARGET_DIR/release/faction-client"
-          python3 tools/smoke_directory.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_directory_submissions.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_backup_recovery.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-sysop"
+          python3 -B tools/temper/run_retained.py smoke_operator-9f44fc6b9eace1f4 -- python3 tools/smoke_operator.py "$CARGO_TARGET_DIR/release/faction-sysop"
+          python3 -B tools/temper/run_retained.py smoke_operator_health-1d8cc09b95703ffb -- python3 tools/smoke_operator_health.py "$CARGO_TARGET_DIR/release/faction-sysop"
+          python3 -B tools/temper/run_retained.py smoke_passport-d912a202844dc3c3 -- python3 tools/smoke_passport.py "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py smoke_connection_desk-350ef2e62df3f532 -- python3 tools/smoke_connection_desk.py "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py smoke_travel-4ffa86d00cb4767a -- python3 tools/smoke_travel.py "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py smoke_board_launcher-835ab74b2b8ce788 -- python3 tools/smoke_board_launcher.py "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py smoke_directory-6b207274c647e33f -- python3 tools/smoke_directory.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_directory_submissions-052a3e0133384857 -- python3 tools/smoke_directory_submissions.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_backup_recovery-0ffbcddd2a3cf968 -- python3 tools/smoke_backup_recovery.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-sysop"
           python3 tools/build_nightwire.py --check
           python3 tools/check_nightwire.py "$CARGO_TARGET_DIR/release/examples/preview_theme"
-          python3 tools/smoke_nightwire.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_login_paging.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_nightwire-8eb7310f7315c165 -- python3 tools/smoke_nightwire.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_login_paging-5e34818a3cf54e8f -- python3 tools/smoke_login_paging.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/longform --login --page 1 --output "$RUNNER_TEMP/login-longform-1.svg"
           cmp docs/images/login-longform-1.svg "$RUNNER_TEMP/login-longform-1.svg"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/longform --login --page 2 --output "$RUNNER_TEMP/login-longform-2.svg"
           cmp docs/images/login-longform-2.svg "$RUNNER_TEMP/login-longform-2.svg"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/longform --login --page 3 --output "$RUNNER_TEMP/login-longform-3.svg"
           cmp docs/images/login-longform-3.svg "$RUNNER_TEMP/login-longform-3.svg"
-          python3 tools/smoke_custom_menus.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_custom_menus-a4185bbed2c623d8 -- python3 tools/smoke_custom_menus.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/grid --output "$RUNNER_TEMP/menu-grid.svg"
           cmp docs/images/menu-grid.svg "$RUNNER_TEMP/menu-grid.svg"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/grid --login --output "$RUNNER_TEMP/login-grid.svg"
           cmp docs/images/login-grid.svg "$RUNNER_TEMP/login-grid.svg"
-          python3 tools/smoke_theme_schedule.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member" "$CARGO_TARGET_DIR/release/examples/preview_theme"
+          python3 -B tools/temper/run_retained.py smoke_theme_schedule-eabea566ada8304b -- python3 tools/smoke_theme_schedule.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member" "$CARGO_TARGET_DIR/release/examples/preview_theme"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/base --season themes/seasons/autumn --login --output "$RUNNER_TEMP/login-autumn.svg"
           cmp docs/images/login-autumn.svg "$RUNNER_TEMP/login-autumn.svg"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/base --season themes/seasons/winter --login --output "$RUNNER_TEMP/login-winter.svg"
           cmp docs/images/login-winter.svg "$RUNNER_TEMP/login-winter.svg"
           python3 tools/render_theme_preview.py "$CARGO_TARGET_DIR/release/examples/preview_theme" --theme themes/base --season themes/seasons/winter --login --columns 40 --output "$RUNNER_TEMP/login-compact.svg"
           cmp docs/images/login-compact.svg "$RUNNER_TEMP/login-compact.svg"
-          python3 tools/smoke_local_console.py "$CARGO_TARGET_DIR/release/faction"
-          python3 tools/smoke_room_browser.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_writing_desk.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_social.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_standalone_social.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_idle_notifications.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_board_guide.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_who.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_editorial.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_magazine.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_file_requests.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_library.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_gallery.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_discussion.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_catchup.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_polls.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_gatherings.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_member_pages.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_wall.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_full_screen.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_room_reader.py "$CARGO_TARGET_DIR/release/faction"
-          python3 tools/smoke_unicode_subjects.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_modern_terminals.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_kitty_graphics.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_native_graphics.py "$CARGO_TARGET_DIR/release/faction-client"
+          python3 -B tools/temper/run_retained.py smoke_local_console-0eefade8ee25fa14 -- python3 tools/smoke_local_console.py "$CARGO_TARGET_DIR/release/faction"
+          python3 -B tools/temper/run_retained.py smoke_room_browser-4a4721ad42b4a2fa -- python3 tools/smoke_room_browser.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_writing_desk-204b1e6b617f7d8d -- python3 tools/smoke_writing_desk.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_social-7eea5cf246560af4 -- python3 tools/smoke_social.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_standalone_social-0bcd3ac72be2a18f -- python3 tools/smoke_standalone_social.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_idle_notifications-e729bf3cf6b079f4 -- python3 tools/smoke_idle_notifications.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_board_guide-8aabd46502381253 -- python3 tools/smoke_board_guide.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_who-d713828d608af02c -- python3 tools/smoke_who.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_editorial-4c2fbe5f736c961e -- python3 tools/smoke_editorial.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_magazine-c85ae333043de320 -- python3 tools/smoke_magazine.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_file_requests-900c928d46d98642 -- python3 tools/smoke_file_requests.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_library-667ccd5eedac2c96 -- python3 tools/smoke_library.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_gallery-de38583d27da0332 -- python3 tools/smoke_gallery.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_discussion-f0164eef471b00b5 -- python3 tools/smoke_discussion.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_catchup-ddae1051664b5666 -- python3 tools/smoke_catchup.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_polls-b58f4fc4e47fe288 -- python3 tools/smoke_polls.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_gatherings-4b1679480fd383bb -- python3 tools/smoke_gatherings.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_member_pages-e774b672212c1769 -- python3 tools/smoke_member_pages.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_wall-f3ab419e39581ca7 -- python3 tools/smoke_wall.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_full_screen-684a155af6aa7cf2 -- python3 tools/smoke_full_screen.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_room_reader-1deaf98b52d6baaa -- python3 tools/smoke_room_reader.py "$CARGO_TARGET_DIR/release/faction"
+          python3 -B tools/temper/run_retained.py smoke_unicode_subjects-2e546a6739dd9df0 -- python3 tools/smoke_unicode_subjects.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_modern_terminals-bf415c12d74cc8b6 -- python3 tools/smoke_modern_terminals.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_kitty_graphics-405317a6e2095990 -- python3 tools/smoke_kitty_graphics.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_native_graphics-8cb652658210ab82 -- python3 tools/smoke_native_graphics.py "$CARGO_TARGET_DIR/release/faction-client"
           cargo build -p faction-articles --examples --release --locked
           python3 tools/check_article_interop.py "$CARGO_TARGET_DIR/release/examples/emit_fixture"
-          python3 tools/smoke_local_chat.py "$CARGO_TARGET_DIR/release/faction"
-          python3 tools/smoke_export_restore.py "$CARGO_TARGET_DIR/release/faction"
-          python3 tools/smoke_member_worker.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
-          python3 tools/smoke_broker_lifecycle.py "$CARGO_TARGET_DIR/release/faction-broker"
-          python3 tools/smoke_credential_budget.py "$CARGO_TARGET_DIR/release/faction"
+          python3 -B tools/temper/run_retained.py smoke_local_chat-dd6c3d827920715d -- python3 tools/smoke_local_chat.py "$CARGO_TARGET_DIR/release/faction"
+          python3 -B tools/temper/run_retained.py smoke_export_restore-8c8ccec967780492 -- python3 tools/smoke_export_restore.py "$CARGO_TARGET_DIR/release/faction"
+          python3 -B tools/temper/run_retained.py smoke_member_worker-d9c97e4c02d1bfdf -- python3 tools/smoke_member_worker.py "$CARGO_TARGET_DIR/release/faction" "$CARGO_TARGET_DIR/release/faction-member"
+          python3 -B tools/temper/run_retained.py smoke_broker_lifecycle-4ca1e44cb2e6d18f -- python3 tools/smoke_broker_lifecycle.py "$CARGO_TARGET_DIR/release/faction-broker"
+          python3 -B tools/temper/run_retained.py smoke_credential_budget-98ca526ad7d1f2fe -- python3 tools/smoke_credential_budget.py "$CARGO_TARGET_DIR/release/faction"
 
       - name: Validate articles with original offline INN
         env:
@@ -911,7 +911,7 @@ jobs:
           Path(sys.argv[1]).write_bytes(raw)
           PY
           python3 tools/build_inn_reference.py --archive "$RUNNER_TEMP/inn-2.7.4.tar.gz" --work-dir "$RUNNER_TEMP/inn-reference"
-          python3 tools/check_inn_articles.py --reference-dir "$RUNNER_TEMP/inn-reference" --examples "$CARGO_TARGET_DIR/release/examples"
+          python3 -B tools/temper/run_retained.py check_inn_articles-6ab2ce5b98567408 -- python3 tools/check_inn_articles.py --reference-dir "$RUNNER_TEMP/inn-reference" --examples "$CARGO_TARGET_DIR/release/examples"
   documentation:
     name: Documentation and policy
     needs: [native_mail, provider, provider_operator, provider_verifier_durable, provider_client, provider_composed, own_home_client, bbs_regressions]
@@ -981,7 +981,7 @@ jobs:
           python3 tools/check_delegation_codec_dependencies.py
           cargo fmt --manifest-path crates/faction-delegation-codec/Cargo.toml -- --check
           cargo clippy --manifest-path crates/faction-delegation-codec/Cargo.toml --all-targets --release --locked --offline -- -D warnings
-          cargo test --manifest-path crates/faction-delegation-codec/Cargo.toml --release --locked --offline
+          python3 -B tools/temper/run_retained.py cargo-3531a27eb462f162 -- cargo test --manifest-path crates/faction-delegation-codec/Cargo.toml --release --locked --offline
       - name: Validate documentation, policies, and archive
         run: |
           python3 tools/check_repository.py
@@ -991,7 +991,7 @@ jobs:
           python3 tools/measure_native_sessions.py --check
           python3 experiments/009-local-storage/probe.py --check
           python3 experiments/023-netbsd-dependencies/verify_evidence.py
-          python3 tools/probe_lua_boundary.py --check
+          python3 -B tools/temper/run_retained.py probe_lua_boundary-555cfd20909dbe2b -- python3 tools/probe_lua_boundary.py --check
           python3 tools/check_evidence_sources.py
           python3 tools/check_original_games_evidence.py
           python3 tools/check_file_area_evidence.py
@@ -1073,5 +1073,5 @@ jobs:
           python3 tools/check_sustained_evidence.py
           python3 tools/check_lookup_evidence.py
           python3 tools/check_global_evidence.py
-          python3 -m unittest discover -s tools -p 'test_*.py'
-          python3 -m unittest discover -s experiments/250-attachment-bytes -p test_proof.py
+          python3 -B tools/temper/run_retained.py unittest-cff079fd77e31451 -- python3 -m unittest discover -s tools -p 'test_*.py'
+          python3 -B tools/temper/run_retained.py unittest-2e082a96e2cafe6b -- python3 -m unittest discover -s experiments/250-attachment-bytes -p test_proof.py

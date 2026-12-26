@@ -457,7 +457,8 @@ def validate_ci(text):
 def inventory():
     workspace = tomllib.loads((ROOT / 'Cargo.toml').read_text())
     validate_profile(tomllib.loads(MANIFEST.read_text()), workspace)
-    validate_ci((ROOT / '.github/workflows/documentation.yml').read_text())
+    from check_retained_ci import reviewed_workflow
+    validate_ci(reviewed_workflow())
     product = {'Cargo.toml': workspace}
     for member in workspace['workspace'].get('members', []):
         for path in ROOT.glob(member.rstrip('/') + '/Cargo.toml'):

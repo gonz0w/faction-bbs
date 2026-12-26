@@ -1,4 +1,5 @@
 """Issue #354: conserve the frozen validation inventory while moving research."""
+from check_retained_ci import reviewed_workflow
 import os
 from pathlib import Path
 import re
@@ -33,7 +34,7 @@ MOVED_COMMANDS = [
 
 class ResearchRoutingCI(unittest.TestCase):
     def setUp(self):
-        self.source = (ROOT / '.github/workflows/documentation.yml').read_text()
+        self.source = reviewed_workflow()
 
     def test_exact_final_nine_commands_leave_native_for_existing_provider(self):
         native = commands(provider._job(self.source, 'native_mail'))

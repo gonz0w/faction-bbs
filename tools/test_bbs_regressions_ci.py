@@ -1,4 +1,5 @@
 """Fixed CI scheduling and exact moved-step contracts; no product execution."""
+from check_retained_ci import reviewed_workflow
 from pathlib import Path
 import re
 import unittest
@@ -262,7 +263,7 @@ class BbsRegressionCI(unittest.TestCase):
         guard.validate_ci(ci_fixture())
 
     def source(self):
-        return (ROOT / '.github/workflows/documentation.yml').read_text()
+        return reviewed_workflow()
 
     def test_actual_bbs_lane_replaces_completed_own_home_slot_with_minimal_fresh_warming(self):
         source = self.source()

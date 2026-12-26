@@ -142,6 +142,24 @@ future scope survives in explicit issues, never in local continuation paragraphs
 
 ## Repository and CI
 
+For local Rust workspace tests, use the same [retention adapter](../tools/temper/RETENTION.md)
+and suite ID as CI. From the repository root run
+
+```sh
+python3 -B tools/temper/run_retained.py cargo-419a353277fdbcb2 -- cargo test --workspace --locked --release
+```
+
+The checked workflow assigns a distinct suite to each selected invocation.
+An ephemeral job records its own results only. A persistent home keeps the
+window across runs. Provider proof files, existing CI records, native data
+and other held evidence stay under their own controls.
+
+When changing a selected command, review the full original line, including
+its environment, redirects and timeouts. The retention checker requires the
+exact prefix and ordered input digest before the original workflow guards
+inspect the underlying commands. Keep the checks for custom shells, drift,
+missing commands, duplicates, altered digests and skipped jobs.
+
 Run `python3 tools/check_repository.py` and relevant tests. The maintained workflow
 contains offline source/policy checks and the Rust/real-terminal suite. Use the
 current workflow commands rather than copying rolling check/test counts here.

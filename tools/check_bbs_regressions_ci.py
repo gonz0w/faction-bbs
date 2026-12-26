@@ -84,5 +84,6 @@ def validate_ci(source):
             'BBS aggregate must reject failure, cancellation and skipped work')
 
 if __name__ == '__main__':
-    validate_ci((ROOT / '.github/workflows/documentation.yml').read_text())
+    from check_retained_ci import reviewed_workflow
+    validate_ci(reviewed_workflow())
     print('Exact BBS CI predecessor,15-graph warming and moved step contracts match; no runtime claim.')

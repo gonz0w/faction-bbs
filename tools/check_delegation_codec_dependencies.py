@@ -271,7 +271,8 @@ def validate_ci(source):
 
 
 def inventory():
-    validate_ci((ROOT / '.github/workflows/documentation.yml').read_text())
+    from check_retained_ci import reviewed_workflow
+    validate_ci(reviewed_workflow())
     manifests = {p.relative_to(ROOT).as_posix(): tomllib.loads(p.read_text())
                  for p in [ROOT / 'Cargo.toml', *sorted((ROOT / 'crates').glob('*/Cargo.toml'))] if p != MANIFEST}
     validate_profile(tomllib.loads(MANIFEST.read_text()), manifests['Cargo.toml'])

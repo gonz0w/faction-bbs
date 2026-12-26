@@ -75,7 +75,8 @@ def validate_ci(text):
 def inventory():
     workspace=tomllib.loads((ROOT/'Cargo.toml').read_text())
     validate_profile(tomllib.loads(MANIFEST.read_text()),workspace)
-    validate_ci((ROOT/'.github/workflows/documentation.yml').read_text())
+    from check_retained_ci import reviewed_workflow
+    validate_ci(reviewed_workflow())
     lock=MANIFEST.parent/'Cargo.lock'
     checks=existing_checks(tomllib.loads((ROOT/'Cargo.lock').read_text()),tomllib.loads(lock.read_text()))
     graphs={};verified={}
