@@ -346,10 +346,14 @@ existing locked `openssl` 0.10.81 crate and synthetic certificates. The
 earlier [#489 socket experiment](../tools/irc_tls_probe/socket/tests.rs)
 and the [NetBSD TLS observations](irc-tls-netbsd.md) remain separate results.
 The in-memory test does not establish live readiness scheduling or a service
-connection. The service's private [`run` loop](../crates/faction-service/src/main.rs)
-keeps the link disabled. Authenticated connection handling, native socket
-scheduling and the member terminal integration still need verification.
-Reproduction details for the host experiment are in the test source.
+connection. The later [#544 loopback trial](verified-irc.md#native-tls-terminal-trial)
+combined the same sweep budget with a nonblocking native TLS connection and
+the configured terminal fixture. It exercised local lease progress during a
+short write, withdrawal, a partial-write shutdown, the write deadline and
+fresh consent after reconnect. It did not run the link inside the service's
+private [`run` loop](../crates/faction-service/src/main.rs), which keeps the
+link disabled. NetBSD integration and a member-facing connection remain open.
+Reproduction details for the in-memory experiment are in its test source.
 
 Run the offline scheduling cases with this command.
 

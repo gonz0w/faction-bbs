@@ -144,6 +144,55 @@ mistaken paired publisher can still misstate origin or consent under
 needs a signal to both boards. No member reader or recovery mechanism is
 enabled.
 
+## Authenticated private pull experiment
+
+The [#545 native fixture](../crates/faction-core/tests/article_session/paired_tls.rs)
+tested one paired publisher and reader at a time over private loopback TLS 1.3.
+Each endpoint checked the other endpoint's synthetic certificate. The publisher
+rechecked local authority at `ARTICLE` release and checked the same grant again
+immediately before `X545` sent the publication evidence. The reader compared
+the canonical article bytes with that separately transmitted evidence.
+The test bound that evidence to the connection using TLS exporter material.
+The exporter identifies the test connection. It does not establish a member's
+authorship or consent independently of the paired publisher.
+
+The live cases pulled a future consented article in each direction, suppressed
+a duplicate at the reader and kept local reading unchanged. Each publisher
+made one authorized network handoff. A second `ARTICLE` request was refused
+before the proof request. Withdrawal or moderation between article release and
+proof stopped that proof. A withdrawal after release prevented serving a cached
+copy again. The reader stopped for substituted
+text, a mismatched `220` response identifier, missing proof, a gap, lost
+connection, source restore, withdrawal and evidence from another connection.
+Incorrect client credentials and server trust were rejected. The synchronous
+fixture used two-second connection and I/O limits. Its listeners closed, and
+the disposable certificates and board state were removed.
+
+The `X545` proof command and its framing exist only in this test. They do not
+select an NNTP extension or enable member retrieval. A deployed carrier still
+needs a reviewed interoperability design and a reliable way to signal loss or
+restore to both boards. A dishonest or mistaken paired publisher can misstate
+origin or consent under [ADR 0084](decisions/0084-paired-publisher-trust.md).
+
+To reproduce the private test, select a fresh private `CARGO_TARGET_DIR` and
+the host `OPENSSL_DIR`, then build the existing locked crates offline. Create
+the ownership marker before running the test. The final command opens
+loopback listeners and needs authorization for an isolated trial.
+
+```sh
+umask 077
+mkdir -p "$CARGO_TARGET_DIR/tmp"
+printf '545\n' > "$CARGO_TARGET_DIR/tmp/OWNED"
+cargo +1.96.0 build --release --locked --offline -p faction-core -p faction-articles
+cargo +1.96.0 build --release --locked --offline --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/check_paired_pull.py --target "$CARGO_TARGET_DIR"
+```
+
+The [runner](../tools/check_paired_pull.py) uses fresh synthetic certificates
+and a disposable board directory under the owned target. It checks that the
+private fixture directory is removed after the tests. The staged build output
+remains under the target and follows the project's artifact retention rules.
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
@@ -216,12 +265,12 @@ The restore case supplies a loss notification that the reader cannot infer
 from the group count.
 
 The offline publisher and reader exercise this boundary with a trusted
-publisher and synthetic transport facts. A real transport must bind the
-publication to the configured authenticated peer and report loss to both
-endpoints. The byte-stream framing is for the offline test only. The
-experiment selects no NNTP extension, signature scheme, service or durable
-checkpoint. Independent loss signalling and network behavior after deletion
-of prior-session IDs remain unproved.
+publisher. The later private pull experiment binds test evidence to one
+authenticated connection. Its framing is test-only. A service still needs
+to bind publication to its configured peer and report loss to both endpoints.
+Independent loss signalling and network behavior after deletion of
+prior-session IDs remain unproved. No NNTP extension, service or durable
+checkpoint is selected.
 
 ## What ran
 

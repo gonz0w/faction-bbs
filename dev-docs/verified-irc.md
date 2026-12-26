@@ -294,3 +294,44 @@ python3 -B tools/check_verified_irc.py --terminal plain --daemon "$BUILD/ergo-da
 python3 -B tools/check_verified_irc.py --terminal ansi --daemon "$BUILD/ergo-darwin" \
   --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
 ```
+
+## Native TLS terminal trial
+
+The authorized [#544 trial](https://github.com/gonz0w/faction-bbs/issues/544)
+ran the same configured terminal journey with a native Rust TLS socket on
+macOS ARM64 loopback. The retained Ergo 2.19.1 daemon and pinned configuration
+served two disposable board processes. Both plain and ANSI terminals passed
+two rounds of explicit consent and qualified text in each direction. A wrong
+TLS hostname and an invalid synthetic SASL proof were rejected. The native
+link used the shared service sweep with one link operation and a maximum of
+4096 underlying bytes per turn. A separate local board lease in each process
+sent and read local text during a forced short native write.
+
+The plain run also exercised a partial write followed by socket shutdown and
+the original five-second write deadline. A separate control injected coalesced
+`PING` and `NOTICE` lines after decryption on a live socket. The client sent
+`PONG` and preserved the following frame. The existing terminal journey checked
+withdrawal, fresh setup and consent, and a stale writer after reconnect. Both
+listeners closed, the board and service processes were reaped, and temporary
+credentials and board state were removed. These are test fixtures. Member-facing
+service integration and the [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
+remain open.
+
+The host test used Rust 1.96.0, the locked `openssl` 0.10.81 crate and the
+host OpenSSL 3.6.3 libraries. The certificate CLI used OpenSSL 4.1.0. To
+prepare the disposable native test executable, set `CARGO_TARGET_DIR` to a
+fresh private directory and `OPENSSL_DIR` to the selected host OpenSSL prefix.
+Build the existing locked crates and run the staging script from the repository
+root.
+
+```sh
+cargo +1.96.0 build --offline --locked --release -p faction-core -p faction-terminal
+cargo +1.96.0 build --offline --locked --release --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/irc_tls_probe/loopback/build.py
+```
+
+The script prints the path of the staged launcher. With authorization for an
+isolated loopback service, pass that path as `--test-binary` to the two
+`check_verified_irc.py --terminal` commands above. Use the qualified daemon
+and pinned configuration described earlier. The runner creates fresh synthetic
+credentials and removes them after each run.
