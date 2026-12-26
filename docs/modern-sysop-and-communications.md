@@ -14,7 +14,7 @@ advantage of terminals such as Ghostty. GitHub holds implementation status.
 | Modern terminal capability detection and graphics | [#96](https://github.com/gonz0w/faction-bbs/issues/96) |
 | NAT-aware abuse/firewall workflow | [#97](https://github.com/gonz0w/faction-bbs/issues/97) |
 | NetBSD setup and maintenance assistant | [#98](https://github.com/gonz0w/faction-bbs/issues/98) |
-| Integrated native XMPP notifications/private conversations | [#99](https://github.com/gonz0w/faction-bbs/issues/99) |
+| Integrated native XMPP notifications/private conversations (deferred) | [#99](https://github.com/gonz0w/faction-bbs/issues/99) |
 | Real IRC/IRCv3 and invited server-link comparison | [#100](https://github.com/gonz0w/faction-bbs/issues/100) |
 | NNTP-first opt-in room federation | [#101](https://github.com/gonz0w/faction-bbs/issues/101) |
 | Netnews-format discussion articles | [#103](https://github.com/gonz0w/faction-bbs/issues/103) |
@@ -115,22 +115,26 @@ member identities. The current localhost VM playground is not evidence that
 external source-address blocking works. This story enables no live firewall or
 host changes and weakens no OpenSSH penalty.
 
-## A single terminal experience, distinct communication services
+## Member communication services
+
+The [member access direction](project.md#member-access-direction) defers
+the single integrated terminal experience until the BBS is complete.
+Reconsider its value then. Evaluate ordinary clients first.
 
 | Surface | Direction | Boundary |
 | --- | --- | --- |
 | Public/shared live channels | Evaluate real IRC/IRCv3 integration and invited compatible server links | “Public” describes conversation scope; it does not automatically open anonymous Internet access. Local-only channels stay local. |
-| Private live conversations, mail and private attachments | Tight native XMPP integration with verified member-side encryption | Home inbox access stays on the member device. Visited sysops receive neither keys nor private content. Actual OMEMO profile/runtime remains gated. |
+| Private live conversations, mail and private attachments | Evaluate XMPP clients with verified member-side encryption | Home inbox access stays on the member device. Visited sysops receive neither keys nor private content. Independent client interoperability remains unverified. |
 | Persistent discussions | Citadel-style chronological rooms; Netnews article direction with optional NNTP adapters | Local by default. Shared rooms need explicit sysop/author/peer publication policy and no automatic account/approval replication. |
 | Community file areas | Existing local reviewed SFTP files | Readable by the sysop; they do not substitute for encrypted private attachments. |
 
-The native client should indicate unread/private activity and let members open,
-read, reply and chat without losing the BBS session. That notification/inbox UI
-must be trusted local presentation, with truthful offline/stale states. A BBS
+Members should be able to check unread activity, read, reply and chat while
+visiting a BBS. Notifications and inboxes must use trusted local presentation
+with truthful offline and stale states. A BBS
 server must not decrypt mail to draw a badge or private body. Private subjects,
 content keys, vault secrets and home credentials stay off visited boards; sharing
 notification metadata requires its own explicit policy. Ordinary SSH stays useful
-for rooms/chat/files/games, with a clear route to the native private client.
+for rooms, chat, files and games while the device handles private mail.
 
 The existing local `/join` and `/me` commands are not IRC wire interoperability.
 Compare maintained IRC services/adapters before adoption. Linked servers in one
@@ -169,9 +173,9 @@ copy limits. Invited federation must not become implicit public syndication or
 
 ## Build order and current state
 
-Keep near-term improvements useful: screen/message polish, a bounded read-only
-local operator view and the ongoing native encrypted-mail work. Research terminal
-capabilities and wire protocol reuse before enabling extensions. Host/firewall
+Keep local board and operator access usable independently of optional clients.
+Research terminal capabilities and wire protocol reuse before enabling
+extensions. Host/firewall
 writes follow a reviewed privilege/apply/recovery design, not a dashboard shortcut.
 The stories have concrete acceptance criteria and software validation gates; none
 requires physical SBC access. At the owner's request, the local playground is now

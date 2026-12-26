@@ -12,8 +12,9 @@ pages and atomically stores their cursor with authenticated content. Server
 retention/completeness and recipient reading are not guaranteed.
 [Local unread decisions and the parked Files-desk entry](local-unread-mail.md)
 add explicit encrypted read state and opt-in stale local notices. Broader
-background notifications/private chat remain #99, trusted visited-board membership
-binding #91; the broader attachment proof remains #88. Native adapter coordination #90 is complete. The earlier
+dedicated terminal integration in #99 is deferred. [Ordinary XMPP app support](../dev-docs/member-access.md)
+remains unverified. Trusted visited-board membership binding is tracked in #91
+and the broader attachment proof in #88. Native adapter coordination #90 is complete. The earlier
 [two-home reference proof](../dev-docs/research/0045-encrypted-mail-and-roaming-proof.md)
 and [native interoperability qualification](../dev-docs/research/0054-omemo-interop-netbsd.md)
 remain separate immutable evidence; they do not establish full XMPP/OMEMO conformance.

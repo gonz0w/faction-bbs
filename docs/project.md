@@ -1,6 +1,6 @@
 # Faction BBS: product direction
 
-Status: confirmed product intent, early local core implemented; complete technical design remains under validation. Updated 2026-10-25. Authority: the founder's project conversations on 2026-10-19; preserved earlier context is in the [archive](../dev-docs/archive/README.md).
+Status: confirmed product intent, early local core implemented; complete technical design remains under validation. Member access direction updated 2026-12-26. Authority: the founder's project conversations, with earlier context in the [archive](../dev-docs/archive/README.md).
 
 ## Purpose and character
 
@@ -65,6 +65,22 @@ travel history or verified identity claim; private mail stays separate.
 The [read-only board guide](board-guide.md) adds current-key/command references,
 ANSI F1/plain help and themed house notes without new menu slots or content actions.
 
+## Member access direction
+
+The owner wants members to be able to use the BBS with ordinary NNTP readers,
+IRC clients, XMPP clients and a standard TTY shell. Evaluate these access paths
+against each board function and its privacy requirements. A protocol experiment
+or a board-to-board fixture does not establish support for ordinary member
+clients. See the [member access assessment](../dev-docs/member-access.md).
+
+Defer further dedicated member-terminal work until the whole BBS is complete.
+At that point, reconsider whether a dedicated member application is needed.
+Existing native-client features and their evidence remain available. Ordinary
+TTY access still requires local approval and uses the restricted BBS session.
+This direction does not grant a host shell. Private mail still requires
+member-device encryption, device-held keys and explicit device trust. Client
+interoperability and complete coverage remain to be verified.
+
 ## Confirmed requirements
 
 | Area | Requirement |
@@ -72,8 +88,8 @@ ANSI F1/plain help and themed house notes without new menu slots or content acti
 | Membership | Login/registration and local sysop approval before community access. |
 | Session | WWIV-inspired flow: approved login, BBS-specific ANSI identity art, sysop-defined welcome/broadcast/quote, main menu. |
 | Boards | Citadel-style chronological rooms: discover/enter, read new messages, post and reply, with formatted headers/wrapping/pagination and clean section transitions. Local by default; Shared wrapped/paged room presentation and an offline Netnews text codec exist; schema-6 metadata now adds local article IDs, authored/default subjects and new-post UTC times; local proto-article projection exists, while bounded v2 MIME/UTF-8 wire support and offline original INN checks exist (#103); [invited NNTP loopback research](../dev-docs/invited-news.md) passed. Member peering and providers (#104) remain planned; schema-7 Unicode composing and optional [native text rendering](terminal-capabilities.md) now exist. |
-| Chat | [Local IRC-style chat](local-chat.md) supports channels and bounded history. The [linked-server experiment](../dev-docs/invited-irc.md) and [verified board accounts](../dev-docs/verified-irc.md) are test-only. Member sessions stay local. Private XMPP conversations and unread indicators are tracked in #99. |
-| Files/mail | [Local file areas](file-areas.md) with separate restricted SFTP first; later classic transfer adapters. [Private mail](private-mail.md) requires member-side encryption and a native local terminal client; no BBS/home server reads plaintext. File areas/SFTP and the [native transfer client](native-client.md) are optional working previews, including permission-checked room/chat file links; manual encrypted home mail and bounded archive pages are optional previews; attachments and roaming identity remain incomplete, with a [two-home protocol proof](../dev-docs/research/0045-encrypted-mail-and-roaming-proof.md) and native integration tracked in #90/#91. |
+| Chat | [Local IRC-style chat](local-chat.md) supports channels and bounded history. The [linked-server experiment](../dev-docs/invited-irc.md) and [verified board accounts](../dev-docs/verified-irc.md) are test-only. Member sessions stay local. A standard IRC member-client path needs verification. Dedicated native XMPP conversation and unread integration in #99 is deferred. |
+| Files/mail | [Local file areas](file-areas.md) use separate restricted SFTP first; later classic transfer adapters remain research. [Private mail](private-mail.md) requires encryption and key custody on the member device; no BBS/home server reads plaintext. Standard XMPP client interoperability remains to be verified. File areas/SFTP and the [native transfer client](native-client.md) are optional working previews, including permission-checked room/chat file links; manual encrypted home mail and bounded archive pages are optional previews; attachments and roaming identity remain incomplete, with a [two-home protocol proof](../dev-docs/research/0045-encrypted-mail-and-roaming-proof.md) and native integration tracked in #90/#91. |
 | Doors | Optional ANSI game doors. Prefer original games/binaries/servers where feasible; evaluate isolated compatibility hosts before future ports. |
 | Other systems | Local Contacts / Other BBSes directory with submitted registrations, discovery, and visits subject to destination approval. |
 | Federation | Optional shared chat plus explicit device-encrypted private mail and scoped home-identity proofs. Independent invited home servers; local approval, local rooms/community files, directories and local-only chat remain local. #101 tested invited NNTP sharing on loopback. Article format #103 is implemented and optional providers #104 remain future work. See [home identities/mail](private-mail.md); protocols remain gated. |
@@ -124,23 +140,26 @@ Current sequencing is [software-first local core, then Lua](../dev-docs/decision
 
 See the [GitHub issue](https://github.com/gonz0w/faction-bbs/issues/133) and [GitHub issue](https://github.com/gonz0w/faction-bbs/issues) for bounded work and dependencies.
 
-## Latest direction: file areas and independent home identities
+## Earlier direction: file areas and independent home identities
 
 Owner decisions on 2026-10-21: use a separate restricted SFTP service first; keep
 native DOS/Amiga/other door-host adapters extensible and defer expansion. Register
 identities at independent invited home authorities, such as `alice@home.example`.
-A native local terminal client holds device keys and reads the home inbox while
-visiting another board. Each visited sysop still approves local access. No server
-may decrypt/render the requested private mail; login unlocks local client keys,
-not a server-side mailbox key. New devices and recovery require explicit key trust.
+The implemented native local terminal client holds device keys and reads the home
+inbox while visiting another board. The current direction evaluates standard XMPP
+clients and defers further dedicated terminal work. Each visited sysop still
+approves local access. No server may decrypt or render the requested private mail.
+Local client keys remain on the member device. New devices and recovery require
+explicit key trust.
 The optional [manual home-mail entry](online-mail.md) implements a bounded
-XMPP/OMEMO exchange. Integrated mailbox/roaming and scoped cross-BBS authentication
-remain incomplete under #90/#91/#99.
+XMPP/OMEMO exchange. The native mail adapter in #90 is complete. Scoped
+cross-BBS authentication remains open in #91 and the dedicated interface
+in #99 is deferred.
 This supersedes earlier blanket chat-only/local-mail constraints only for these
 explicit capabilities. See ADRs [0030](../dev-docs/decisions/0030-file-areas-and-transfer-adapters.md)
 and [0031](../dev-docs/decisions/0031-home-identities-and-client-encrypted-mail.md).
 
-## Latest direction: local sysop console and modern communications
+## Earlier direction: local sysop console and modern communications
 
 After using the live SSH playground, the owner requested a local OS-console
 sysop dashboard (#95), progressive terminal capability/graphics support (#96),
@@ -148,8 +167,9 @@ NAT-aware abuse rules (#97), NetBSD maintenance/setup assistance (#98), tightly
 integrated native XMPP unread/private chat/mail/attachments (#99), a real IRC
 reuse comparison (#100) and optional discussion-room federation research (#101).
 The [current stories](modern-sysop-and-communications.md) define acceptance and
-trust boundaries. The operator console follows OS authentication rather than the
-member SSH path; an in-BBS sysop role grants no host privileges. Capability probes
+trust boundaries. The 2026-12-26 member access direction defers the dedicated
+interface in #99. The operator console uses OS authentication.
+An in-BBS sysop role grants no host privileges. Capability probes
 and guest firewall rules must reflect actual terminal/network topology.
 
 The owner clarified that discussion posts should use Netnews-format articles,

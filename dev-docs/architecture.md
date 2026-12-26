@@ -7,6 +7,11 @@ all unfinished work; this document describes component boundaries, not a roadmap
 
 ## Community, presentation and access
 
+The [member access assessment](member-access.md) separates ordinary client
+access from private links between boards. Keep authorization in the local
+core regardless of the client. Further dedicated terminal integration is
+deferred until the BBS is complete and the owner reconsiders the need.
+
 `faction-core` owns the local SQLite/WAL data model, current member/sysop roles,
 approval/epochs, rooms/unread/replies, channel/file grants and community actions.
 The current schema is 20; migrations and stopped complete export/verify/restore
