@@ -169,10 +169,12 @@ fixture used two-second connection and I/O limits. Its listeners closed, and
 the disposable certificates and board state were removed.
 
 The `X545` proof command and its framing exist only in this test. They do not
-select an NNTP extension or enable member retrieval. A deployed carrier still
-needs a reviewed interoperability design and a reliable way to signal loss or
-restore to both boards. A dishonest or mistaken paired publisher can misstate
-origin or consent under [ADR 0084](decisions/0084-paired-publisher-trust.md).
+enable member retrieval. The owner has since selected one private response
+carrying the assertion and exact bytes together for a future prototype, with
+authenticated heartbeats and bounded loss detection. [ADR 0085](decisions/0085-private-pull-evidence.md)
+records the choice, interoperability limits and remaining tests. No carrier
+or heartbeat is implemented by that decision. A dishonest or mistaken paired
+publisher can misstate origin or consent under [ADR 0084](decisions/0084-paired-publisher-trust.md).
 
 To reproduce the private test, select a fresh private `CARGO_TARGET_DIR` and
 the host `OPENSSL_DIR`, then build the existing locked crates offline. Create
@@ -269,8 +271,9 @@ publisher. The later private pull experiment binds test evidence to one
 authenticated connection. Its framing is test-only. A service still needs
 to bind publication to its configured peer and report loss to both endpoints.
 Independent loss signalling and network behavior after deletion of
-prior-session IDs remain unproved. No NNTP extension, service or durable
-checkpoint is selected.
+prior-session IDs remain unproved. The later [private response decision](decisions/0085-private-pull-evidence.md)
+chooses a direction for a future prototype, with no implemented extension,
+service or durable checkpoint.
 
 ## What ran
 
