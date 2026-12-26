@@ -229,6 +229,13 @@ fn reading_composition_and_local_posting_never_offer_without_confirmation() {
 #[test]
 fn exact_affirmative_reply_is_one_new_local_publication() {
     let (mut a, mut b, _owned) = pair();
+    let read = b.endpoint.site.post("local already read564");
+    b.endpoint
+        .site
+        .board
+        .mark_read(&b.endpoint.site.author, 1, read)
+        .unwrap();
+    b.endpoint.site.post("local still unread564");
     deliver(&mut a, &mut b, "source");
     let reply = pending(&mut b, "new local answer");
     let approved = reply.offer.clone();
@@ -239,6 +246,7 @@ fn exact_affirmative_reply_is_one_new_local_publication() {
         .board
         .unread_cursor(&b.endpoint.site.author, 1)
         .unwrap();
+    assert!(unread > 0);
     let delivery = reply.confirm(&mut b, 0, Some(&approved)).unwrap();
     assert_eq!(delivery.record.wire, approved.wire);
     assert_eq!(delivery.record.position, Some(1));
