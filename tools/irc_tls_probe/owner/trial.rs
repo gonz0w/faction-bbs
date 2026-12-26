@@ -109,7 +109,17 @@ async fn command(
     board: &mut Connection,
     id: Socket,
 ) -> Option<WriteKey> {
-    let input = d.line(tty.file()).await;
+    let input = d
+        .checked_line(tty.file(), || {
+            board
+                .active(id)
+                .is_ok_and(|node| node.ep.live_mut().is_ok())
+        })
+        .await;
+    let Some(input) = input else {
+        board.close(id);
+        panic!("prompt retired before scripted command");
+    };
     tty.line(board.active(id).unwrap(), input)
 }
 
@@ -120,7 +130,7 @@ async fn text(d: &Driver<'_>, board: &mut Connection, id: Socket, key: &WriteKey
     let mut progressed = false;
     loop {
         if !first {
-            d.wait(true).await;
+            d.wait().await;
         }
         let result = board
             .write(id, key, |line| {
@@ -235,7 +245,7 @@ async fn round(
                 Err(std::io::ErrorKind::WouldBlock.into())
             })
             .unwrap();
-        d.wait(true).await;
+        d.wait().await;
         board
             .write(id, &key, |_| {
                 assert!(d.resume());
@@ -243,11 +253,15 @@ async fn round(
                 Err(std::io::ErrorKind::WouldBlock.into())
             })
             .unwrap();
+        // No native continuation without rechecking this exact key.
+        // Keep the short write blocked while the controller synchronizes.
+        d.0.borrow_mut().link.hold(true);
         barrier(d, 15).await;
         if nick == OWNER {
             board.withdraw(id).unwrap();
             d.0.borrow_mut().link.cancel();
         } else {
+            d.0.borrow_mut().link.hold(false);
             d.0.borrow_mut().link.shutdown();
             assert!(!d.turn(true).await);
             board.close(id);
@@ -256,11 +270,48 @@ async fn round(
         assert!(d.0.borrow_mut().link.submit(b"stale", false).is_err());
     } else {
         if nick == OWNER {
+            // The controller releases this side only after the remote
+            // prompt saw a real PONG and dispatched a local terminal line.
+            while !Path::new("release-owner").exists() {
+                assert!(d.turn(false).await);
+            }
+            fs::remove_file("release-owner").unwrap();
             control(d, nick, board.withdraw(id).unwrap()).await;
         } else {
-            assert!(incoming(d, board, id).await.is_none());
+            d.0.borrow_mut().owner.arm();
+            d.0.borrow_mut().link.elapse(30000);
+            let mut progressed = false;
+            let mut signalled = false;
+            let input = d
+                .checked_line(tty.file(), || {
+                    if !progressed {
+                        progressed = d.0.borrow_mut().owner.progressed();
+                    }
+                    if progressed && d.probe_answered() && !signalled {
+                        fs::File::create_new("waiting").unwrap();
+                        signalled = true;
+                    }
+                    board
+                        .write(id, &key, |_| Err(std::io::ErrorKind::WouldBlock.into()))
+                        .is_ok()
+                })
+                .await;
+            assert!(input.is_none() && signalled);
+            let raw =
+                d.0.borrow_mut()
+                    .withdrawal
+                    .take()
+                    .expect("expected authenticated withdrawal");
+            assert!(
+                board
+                    .incoming(id, std::str::from_utf8(&raw).unwrap())
+                    .unwrap()
+                    .is_none()
+            );
         }
-        barrier(d, 16).await;
+        // Both endpoints are retired before this controller-only rendezvous.
+        d.0.borrow_mut().link.cancel();
+        channel::barrier(16).unwrap();
     }
     board.assert_retired();
     assert!(board.write(id, &key, |_| panic!("late write")).is_err());
@@ -293,6 +344,29 @@ fn terminal_board() {
                 lines,
                 ["PING :probe\r\n", ":ergo.test NOTICE * :following\r\n"]
             );
+        });
+    }
+    // Both deadline controls use the real native turn with a quiet owner
+    // sweep. No wall-clock sleep or service deadline adjustment.
+    for partial in [true, false] {
+        let d = Driver::new(&mut owner);
+        d.run(async {
+            d.connect().await;
+            if partial {
+                d.0.borrow_mut().link.partial_frame();
+            } else {
+                d.0.borrow_mut()
+                    .link
+                    .submit(b"CAP LS 302\r\n", true)
+                    .unwrap();
+                assert!(d.turn(true).await);
+                assert!(d.0.borrow().link.stalled());
+                d.0.borrow_mut().link.hold(true);
+            }
+            d.0.borrow_mut().link.elapse(5000);
+            assert!(!d.turn(false).await);
+            assert!(!d.0.borrow().link.authenticated());
+            assert!(!d.0.borrow().link.writing());
         });
     }
     let mut stale = None;

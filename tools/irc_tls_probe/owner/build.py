@@ -40,6 +40,9 @@ def build(stage, output):
             cmd += ["--extern", f"{name}={libs[name]}"]
         subprocess.run([*cmd, *args, str(src), "-o", str(target)], check=True, timeout=120)
 
+    waits = stage / "waits"
+    compile_unit(HERE / "waits.rs", waits, ["rustix", "faction_core"], "--test")
+    subprocess.run([waits, "--quiet"], check=True, timeout=20)
     libs["openssl"] = output / "libopenssl.rlib"
     socket = stage / "socket"
     shutil.copytree(HERE.parent / "socket", socket)

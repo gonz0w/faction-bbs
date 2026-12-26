@@ -299,3 +299,6 @@ impl Active {
         Ok(New)
     }
 }
+
+#[path = "single.rs"]
+mod single;
