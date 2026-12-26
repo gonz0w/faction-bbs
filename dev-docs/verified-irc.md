@@ -335,3 +335,67 @@ isolated loopback service, pass that path as `--test-binary` to the two
 `check_verified_irc.py --terminal` commands above. Use the qualified daemon
 and pinned configuration described earlier. The runner creates fresh synthetic
 credentials and removes them after each run.
+
+## Service poll-loop trial
+
+The authorized [#548 trial](https://github.com/gonz0w/faction-bbs/issues/548)
+used the retained Ergo 2.19.1 fixture with synthetic accounts on macOS ARM64
+loopback. Plain and ANSI modes each passed two consented rounds in both
+directions. Each board process also served a local chat terminal on the same
+board database while its native shared-link write was deliberately stalled.
+The local and shared terminal transcripts were checked for unintended relay.
+
+The [staging builder](../tools/irc_tls_probe/owner/build.py) copies the current
+service sources and extracts the actual poll and owner dispatch body into a
+test wrapper. The wrapper adds the link and the separate shared prompt to that
+poll set. The existing configured gate checks TLS authentication, account,
+channel, roster and consent. The native adapter yields to the owner between
+operations, charges at most one link unit per sweep and checks at most 4096
+underlying I/O bytes per native turn. The wrapper retains the service's 10 ms
+poll wait and existing shared sweep budget. Each board child had a 64-descriptor
+limit. The local `Client` is pre-authenticated and the shared prompt uses a
+second board handle. Neither represents a complete service startup.
+
+The test injected coalesced `PING` and `NOTICE` after decryption, checked the
+following frame after `PONG`, and forced partial native writes. It withdrew one
+writer and shut down the other link between attempts. Both refused a stale
+writer after replacement and required fresh consent. In ANSI mode the harness
+drains each local terminal's final cursor and attribute reset before waiting
+for the child. The controller reported the listener closed, processes reaped
+and temporary state removed. Earlier ANSI attempts timed out at child exit and
+are recorded in the issue. The corrected run retains the same timeout.
+
+While the script waits for shared terminal input or a phase barrier, it
+pauses native reads and timer checks. The service still dispatches local
+input during these waits with an open link. A slow participant could delay
+detection of peer loss. **Full service scheduling is a no-go** until the link
+can monitor loss and enforce deadlines independently of those waits.
+This trial exercises the extracted dispatch body. It does not qualify
+the full owner `run` loop, eight concurrent sessions, admission,
+credential helpers, idle operation or resource headroom. It does not establish
+NetBSD behavior or authorize shipping integration. The product remains local
+by default. The [NetBSD rehearsal](https://github.com/gonz0w/faction-bbs/issues/469)
+and member-facing integration remain open.
+
+To reproduce, first obtain authorization for a fresh isolated loopback trial.
+Set `CARGO_TARGET_DIR` to a fresh private directory containing an `OWNED` file,
+and set `OPENSSL_DIR` to the selected host OpenSSL prefix. From the repository
+root, build the existing locked dependencies and stage the test. The final
+line printed by the staging script is the board executable path.
+
+```sh
+cargo +1.96.0 build --offline --locked --release -p faction-core -p faction-terminal
+cargo +1.96.0 build --offline --locked --release --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/irc_tls_probe/owner/build.py
+```
+
+Set `TEST_BINARY` to that path, and use the qualified daemon and configuration
+described above. Each command starts a disposable loopback service and board
+processes with synthetic credentials.
+
+```sh
+python3 -B tools/irc_tls_probe/owner/run.py --terminal plain --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+python3 -B tools/irc_tls_probe/owner/run.py --terminal ansi --daemon "$BUILD/ergo-darwin" \
+  --config "$ERGO_SOURCE/default.yaml" --test-binary "$TEST_BINARY"
+```

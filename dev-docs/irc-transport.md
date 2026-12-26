@@ -350,10 +350,13 @@ connection. The later [#544 loopback trial](verified-irc.md#native-tls-terminal-
 combined the same sweep budget with a nonblocking native TLS connection and
 the configured terminal fixture. It exercised local lease progress during a
 short write, withdrawal, a partial-write shutdown, the write deadline and
-fresh consent after reconnect. It did not run the link inside the service's
-private [`run` loop](../crates/faction-service/src/main.rs), which keeps the
-link disabled. NetBSD integration and a member-facing connection remain open.
-Reproduction details for the in-memory experiment are in its test source.
+fresh consent after reconnect. The subsequent [#548 trial](verified-irc.md#service-poll-loop-trial)
+staged the service's poll and dispatch body with the native link and a local
+terminal on the same board. It did not exercise the full service `run` loop,
+eight-session capacity, admission, idle operation or NetBSD integration.
+The shipping service keeps the link disabled. Member-facing integration
+remains open. Reproduction details for the in-memory experiment are in its
+test source.
 
 Run the offline scheduling cases with this command.
 

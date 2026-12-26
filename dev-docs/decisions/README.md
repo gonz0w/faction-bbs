@@ -127,3 +127,5 @@ Use the [decision framework](../research/decision-framework.md) for gate screeni
 - [0083. Session-only invited discussion copies](0083-invited-session-retention.md) — alpha.3 retention limits and recovery decision.
 
 - [0084. Paired publisher trust for invited articles](0084-paired-publisher-trust.md) — alpha.3 pair-only publication trust and retrieval gate.
+
+- [0085. Private pull evidence and session loss](0085-private-pull-evidence.md) — proposed single response and bounded detection for a future alpha.3 prototype.
