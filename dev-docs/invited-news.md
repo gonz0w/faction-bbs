@@ -332,6 +332,50 @@ cargo +1.96.0 build --release --offline --locked -p faction-core -p faction-arti
 python3 -B tools/check_receipt_view.py --target "$CARGO_TARGET_DIR"
 ```
 
+## Offline reply consent experiment
+
+The [#564 fixture](../crates/faction-core/tests/article_session/reply_consent.rs)
+examines a member's reply to a verified session receipt. A reply is a new
+local publication, and sharing it requires a separate author decision for
+the exact article and destination. The source association is held only in
+the session. The existing publisher accepts standalone local posts, so this
+experiment does not create remote thread mapping or copy imported text into
+the reply. Reading or posting locally does not itself authorize an offer.
+
+The experiment uses the offline receipt and publisher models. It rechecks
+current membership, room, receipt, invitation generation and the exact
+publication and destination at handoff. The 16-article limit per direction,
+4096-byte canonical article limit and fresh future-only invitation and consent
+rules remain in [ADR 0083](decisions/0083-invited-session-retention.md).
+Service scheduling, live transport, member-facing reply composition and
+deployed retrieval remain separate work. This fixture enables no service.
+
+Seven offline tests passed on macOS ARM64. The first implementation let the
+author offer the same post again after withdrawal because a new preview
+generated a new article ID. The fixture now checks the local post ID in the
+session export list before it grants consent. The regression confirmed that
+withdrawal leaves the original export reserved. The receiving endpoint also
+classified a repeat delivery as a duplicate and kept one visible copy.
+
+To build and run the offline fixture from the repository root, create a fresh
+private target and its ownership markers. The runner retains its staged source
+and build output there under the artifact-retention rules.
+
+```sh
+umask 077
+REPLY_TARGET=$(mktemp -d "${TMPDIR:-/tmp}/faction-reply564.XXXXXX")
+printf '564\n' > "$REPLY_TARGET/OWNED"
+mkdir -p "$REPLY_TARGET/reader/tmp"
+printf '561\n' > "$REPLY_TARGET/reader/tmp/OWNED"
+export CARGO_TARGET_DIR="$REPLY_TARGET/reader"
+cargo +1.96.0 build --release --offline --locked -j 2 -p faction-core -p faction-articles -p faction-terminal -p rustix
+python3 -B tools/check_reply_consent.py --target "$REPLY_TARGET"
+```
+
+The runner reports the contract test results and exits with an error if the
+build or tests fail. Keep a failed stage for diagnosis under the project's
+evidence rules.
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
