@@ -300,7 +300,8 @@ fn auth_payload(nick: &str, encoded: &str) -> Result<(), &'static str> {
         return Err("invalid SASL credentials");
     }
     let mut bytes = Vec::new();
-    for (i, chunk) in encoded.as_bytes().chunks_exact(4).enumerate() {
+    let (chunks, _) = encoded.as_bytes().as_chunks::<4>();
+    for (i, chunk) in chunks.iter().enumerate() {
         let mut n = [0u8; 4];
         let mut pad = 0;
         for j in 0..4 {

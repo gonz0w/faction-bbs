@@ -1,7 +1,6 @@
 //! One test connection. Only this test module supplies transport results.
 //! Each batch represents replies from one socket, never commands from a member.
 use super::super::{
-    channel::*,
     transport::{Message, Registration},
     *,
 };

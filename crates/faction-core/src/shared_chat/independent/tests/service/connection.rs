@@ -1,5 +1,5 @@
 //! Synthetic events only. No test credentials, service or socket.
-use super::{channel::*, *};
+use super::*;
 
 mod gate;
 use gate::Connection;
