@@ -468,8 +468,9 @@ transport-cancellation case also passed.
 
 This is a staged service poll and dispatch experiment. It does not qualify
 full service startup, normal admission, helper contention, eight-session
-capacity or host headroom. The staging retains 10 ms polling and reserves one
-of 16 sweep units for the link. Normal eight-session and 5000 ms admission
+capacity or host headroom. The staging retains 10 ms polling. After local
+dispatch, the link can use at most one of the 16 sweep units if capacity
+remains. Normal eight-session and 5000 ms admission
 defaults remain unchanged. The fixture applies a 64-descriptor limit to each
 board child and uses the existing native TLS and queue bounds. NetBSD
 execution and shipping integration remain separate.
