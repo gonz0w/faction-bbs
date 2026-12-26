@@ -2,9 +2,9 @@
 
 Repository: https://github.com/gonz0w/agent-temper
 
-Revision: `d1386e39e68af5f192d9fe94371d391e45648ef2`
+Revision: `238c13edcbcc69809dd7de228c1ecc6a050dcf0c`
 
-Source: https://github.com/gonz0w/agent-temper/tree/d1386e39e68af5f192d9fe94371d391e45648ef2
+Source: https://github.com/gonz0w/agent-temper/tree/238c13edcbcc69809dd7de228c1ecc6a050dcf0c
 
 Manifest: `SHA256SUMS` (SHA-256 per upstream file).
 
