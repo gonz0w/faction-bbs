@@ -376,6 +376,65 @@ The runner reports the contract test results and exits with an error if the
 build or tests fail. Keep a failed stage for diagnosis under the project's
 evidence rules.
 
+## Staged reply handoff
+
+The [#566 fixture](../crates/faction-core/tests/article_session/reply_handoff.rs)
+connects the separate reply consent model to the single-response handoff. It
+uses a verified session receipt as the source and a separately approved
+standalone local post as the reply. The staged sender checks the source and
+the local grant while it sends fragments. The receiver must have a complete
+response before it can display the article. The source association stays in
+the session and does not create remote thread mapping.
+
+The [runner](../tools/check_reply_handoff.py) stages the existing models in a
+private target. Its default run is offline. The optional native cases use a
+private mutual-TLS connection and temporary synthetic credentials. This
+experiment does not enable member reply composition, service scheduling or
+deployed retrieval. The paired publisher can make a false assertion, and
+anyone who receives text can retain it. Withdrawal cannot recall bytes
+already disclosed.
+
+On macOS ARM64 with Rust 1.96 and OpenSSL 3.6.3, 12 consent and handoff
+cases, 14 single-response cases and 14 [native cases](../crates/faction-core/tests/article_session/single_tls.rs)
+passed. The [reply tests](../crates/faction-core/tests/article_session/reply_handoff_tls.rs)
+pulled a source article and sent the approved reply in the opposite direction
+over the same connection. The receiver saw one exact copy after the last
+fragment. Local posts and the nonzero read cursor stayed unchanged. Hiding
+the source or withdrawing the reply after the first fragment stopped further
+output. Neither partial reply became visible. Workers joined and the runner
+removed temporary boards and credentials.
+
+The offline cases also stopped a reply when the source disappeared just
+before the last byte. The controller must retire the matching endpoint state
+when the board removes an invitation. Without that notification the original
+fixture tried to remove it again and failed during shutdown. This experiment
+uses one controller and synchronous writes. It does not establish that a
+deployed service can observe changes while a write blocks.
+
+To build and run the offline cases from the repository root, select a host
+OpenSSL 3 installation and create a fresh private target. The staged source
+and build output remain in that target for disposition under the project's
+artifact-retention rules.
+
+```sh
+umask 077
+HANDOFF_TARGET=$(mktemp -d "${TMPDIR:-/tmp}/faction-reply566.XXXXXX")
+printf '566\n' > "$HANDOFF_TARGET/OWNED"
+export CARGO_TARGET_DIR="$HANDOFF_TARGET/work/reader"
+export OPENSSL_DIR=/path/to/openssl3
+export PATH="$OPENSSL_DIR/bin:$PATH"
+cargo +1.96.0 build --release --locked --offline -j 2 -p faction-core -p faction-articles -p faction-terminal -p rustix
+cargo +1.96.0 build --release --locked --offline -j 2 --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/check_reply_handoff.py --target "$HANDOFF_TARGET"
+```
+
+The following command opens loopback listeners. Obtain fresh authorization for
+the isolated local trial before running it.
+
+```sh
+python3 -B tools/check_reply_handoff.py --target "$HANDOFF_TARGET" --live
+```
+
 ## Publication evidence for a private pull
 
 The later [paired publisher decision](decisions/0084-paired-publisher-trust.md)
