@@ -109,3 +109,5 @@ in the same reader. The receipt came from an offline model, and the test does
 not establish a member service or a live board-to-board connection.
 The [receiving-board session fixture](verified-member-news.md#receiving-board-member-session)
 checks access with a member authenticated on the board holding that receipt.
+The [private carrier trial](verified-member-news.md#private-board-carrier-and-member-reader)
+then displayed an article delivered between synthetic boards over mutual TLS.

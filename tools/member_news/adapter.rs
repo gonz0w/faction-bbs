@@ -37,6 +37,8 @@ enum Access {
     Hidden,
     Expired,
     Revoked,
+    #[cfg(peer_tls)]
+    Lost,
 }
 
 impl Mode {
@@ -58,6 +60,8 @@ impl Mode {
             "invited-expired" => Ok(Self::Invited(Access::Expired)),
             #[cfg(invited)]
             "invited-revoked" => Ok(Self::Invited(Access::Revoked)),
+            #[cfg(peer_tls)]
+            "invited-lost" => Ok(Self::Invited(Access::Lost)),
             _ => Err("unknown fixture mode".into()),
         }
     }
@@ -124,11 +128,19 @@ struct Fixture {
     read: i64,
     baseline: Vec<faction_core::Post>,
     commands: usize,
+    #[cfg(peer_tls)]
+    disconnect_after_head: bool,
     // Board drops before the directory guard.
     _owned: OwnedRoot,
 }
 impl Fixture {
     fn new(path: &Path, mode: Mode, token: String) -> Result<Self> {
+        Self::start(path, mode, token, None)
+    }
+
+    fn start(path: &Path, mode: Mode, token: String, marker: Option<&str>) -> Result<Self> {
+        #[cfg(not(peer_tls))]
+        assert!(marker.is_none());
         if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("32 hexadecimal token required".into());
         }
@@ -138,7 +150,13 @@ impl Fixture {
         let (source, read, post, baseline) = match mode {
             #[cfg(invited)]
             Mode::Invited(access) => {
-                let mut receipt = Box::new(crate::model::Receipt::new());
+                let mut receipt = Box::new(match marker {
+                    #[cfg(peer_tls)]
+                    Some(id) => crate::model::Receipt::live(transfer_marker(id)?),
+                    None => crate::model::Receipt::new(),
+                    #[cfg(not(peer_tls))]
+                    Some(_) => return Err("live carrier unavailable".into()),
+                });
                 receipt.receiver().register(MEMBER, &token)?;
                 receipt.set_member_status(MEMBER, Status::Approved);
                 let board = receipt.receiver();
@@ -170,6 +188,8 @@ impl Fixture {
             read,
             baseline,
             commands: 0,
+            #[cfg(peer_tls)]
+            disconnect_after_head: false,
             _owned: owned,
         })
     }
@@ -235,6 +255,13 @@ impl Fixture {
             .is_some_and(|s| self.source.board().posts(s, 1, 0).is_ok())
     }
     fn command(&mut self, line: &str) -> Result<Reply> {
+        #[cfg(peer_tls)]
+        if std::mem::take(&mut self.disconnect_after_head) {
+            let Source::Invited(receipt) = &mut self.source else {
+                return Err("missing live receipt".into());
+            };
+            receipt.disconnect();
+        }
         self.commands += 1;
         if self.commands > COMMANDS
             || line.len() > 510
@@ -401,6 +428,8 @@ impl Fixture {
         #[cfg(invited)]
         if verb == "HEAD" {
             match self.mode {
+                #[cfg(peer_tls)]
+                Mode::Invited(Access::Lost) => self.disconnect_after_head = true,
                 Mode::Invited(Access::Expired) => {
                     let Source::Invited(receipt) = &mut self.source else {
                         return Err("missing receipt".into());
@@ -441,6 +470,21 @@ fn frame(out: &mut impl Write, text: &str) -> Result<()> {
     out.flush()?;
     Ok(())
 }
+#[cfg(peer_tls)]
+fn transfer_marker(value: &str) -> Result<&str> {
+    let suffix = value
+        .strip_prefix("Transfer581-")
+        .ok_or("invalid transfer marker")?;
+    if suffix.len() != 16
+        || !suffix
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err("invalid transfer marker".into());
+    }
+    Ok(value)
+}
+
 pub fn run() -> Result<()> {
     #[cfg(invited)]
     let mut args = [
@@ -451,12 +495,26 @@ pub fn run() -> Result<()> {
     #[cfg(not(invited))]
     let mut args = std::env::args().skip(1);
     let path = PathBuf::from(args.next().ok_or("fresh root required")?);
-    let mode = Mode::parse(&args.next().ok_or("mode required")?)?;
+    let name = args.next().ok_or("mode required")?;
     if args.next().is_some() {
         return Err("unexpected argument".into());
     }
     let token = std::env::var("MEMBER_NEWS_TOKEN")?;
-    let mut fixture = Fixture::new(&path, mode, token)?;
+    #[cfg(peer_tls)]
+    if name == "invited-live-untrusted" {
+        crate::model::rejected_peer();
+        return frame(&mut io::stdout().lock(), "502 peer unavailable\r\n");
+    }
+    #[cfg(peer_tls)]
+    let mut fixture = if let Some(suffix) = name.strip_prefix("invited-live") {
+        let mode = Mode::parse(&format!("invited{suffix}"))?;
+        let marker = std::env::var("TRANSFER_MARKER")?;
+        Fixture::start(&path, mode, token, Some(&marker))?
+    } else {
+        Fixture::new(&path, Mode::parse(&name)?, token)?
+    };
+    #[cfg(not(peer_tls))]
+    let mut fixture = Fixture::new(&path, Mode::parse(&name)?, token)?;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     frame(&mut output, "201 Faction570 read-only fixture\r\n")?;

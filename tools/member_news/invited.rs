@@ -4,13 +4,60 @@ use super::*;
 const BODY: &str = "First577Line\n.Dot577Line\nLast577Line";
 const NOTICE: &str = "Either operator can read this. Blackout may misstate authorship or consent.\nSession only. Shared text can disappear. Anyone can keep a copy.";
 
+enum ReceiptEndpoint {
+    Offline(Offline),
+    #[cfg(peer_tls)]
+    Live(super::native::Link),
+}
+
+impl std::ops::Deref for ReceiptEndpoint {
+    type Target = Offline;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Offline(endpoint) => endpoint,
+            #[cfg(peer_tls)]
+            Self::Live(link) => link.offline(),
+        }
+    }
+}
+
+impl std::ops::DerefMut for ReceiptEndpoint {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Offline(endpoint) => endpoint,
+            #[cfg(peer_tls)]
+            Self::Live(link) => link.offline_mut(),
+        }
+    }
+}
+
+impl ReceiptEndpoint {
+    fn check(&mut self, now: u64) -> Result<(), Failure> {
+        match self {
+            Self::Offline(endpoint) => endpoint.check(now),
+            #[cfg(peer_tls)]
+            Self::Live(link) => link.check(now),
+        }
+    }
+
+    fn stop(&mut self) {
+        match self {
+            Self::Offline(endpoint) => endpoint.stop(),
+            #[cfg(peer_tls)]
+            Self::Live(link) => link.stop(),
+        }
+    }
+}
+
 pub(crate) struct Receipt {
-    reader: Offline,
-    publisher: Offline,
+    reader: ReceiptEndpoint,
+    publisher: ReceiptEndpoint,
     generation: Generation,
     id: String,
     before: (Vec<Room>, Vec<Post>),
     cursor: i64,
+    marker: Option<String>,
     // Both boards close before their owned directory is removed.
     _owned: Owned,
 }
@@ -19,20 +66,54 @@ impl Receipt {
     pub(crate) fn new() -> Self {
         let (mut a, mut b, owned) = super::super::super::boards();
         super::super::super::connect(&mut a, &mut b);
-        let mut publisher = Offline::new(a, [0x77; 16], 0);
-        let mut reader = Offline::new(b, [0x77; 16], 0);
+        let publisher = ReceiptEndpoint::Offline(Offline::new(a, [0x77; 16], 0));
+        let reader = ReceiptEndpoint::Offline(Offline::new(b, [0x77; 16], 0));
+        Self::assemble(publisher, reader, owned, BODY, None)
+    }
+
+    #[cfg(peer_tls)]
+    pub(crate) fn live(marker: &str) -> Self {
+        let body = format!("{marker}\n{BODY}");
+        assert!(bound_body(marker, &body));
+        let (publisher, reader, owned) = super::native::Link::pair();
+        Self::assemble(
+            ReceiptEndpoint::Live(publisher),
+            ReceiptEndpoint::Live(reader),
+            owned,
+            &body,
+            Some(marker.into()),
+        )
+    }
+
+    fn assemble(
+        mut publisher: ReceiptEndpoint,
+        mut reader: ReceiptEndpoint,
+        owned: Owned,
+        body: &str,
+        marker: Option<String>,
+    ) -> Self {
         let first = reader.endpoint.site.post("local read577");
         let site = &mut reader.endpoint.site;
         site.board.mark_read(&site.author, 1, first).unwrap();
         site.post("local unread577");
         let before = site.local();
         let cursor = site.board.unread_cursor(&site.author, 1).unwrap();
-        let post = publisher.endpoint.site.post(BODY);
-        assert!(publisher.endpoint.stage(post));
-        publisher.prepare(0).unwrap();
-        while publisher.pending() {
-            let chunk = publisher.send(0, 64).unwrap();
-            reader.receive(0, &chunk).unwrap();
+        match (&mut publisher, &mut reader) {
+            (ReceiptEndpoint::Offline(publisher), ReceiptEndpoint::Offline(reader)) => {
+                let post = publisher.endpoint.site.post(body);
+                assert!(publisher.endpoint.stage(post));
+                publisher.prepare(0).unwrap();
+                while publisher.pending() {
+                    let chunk = publisher.send(0, 64).unwrap();
+                    reader.receive(0, &chunk).unwrap();
+                }
+            }
+            #[cfg(peer_tls)]
+            (ReceiptEndpoint::Live(publisher), ReceiptEndpoint::Live(reader)) => {
+                super::native::Link::transfer(publisher, reader, body);
+            }
+            #[cfg(peer_tls)]
+            _ => panic!("receipt endpoints must share one carrier"),
         }
         let active = reader.endpoint.active.as_ref().unwrap();
         assert_eq!(active.receipts.len(), 1);
@@ -45,6 +126,7 @@ impl Receipt {
             id,
             before,
             cursor,
+            marker,
             _owned: owned,
         }
     }
@@ -89,6 +171,13 @@ impl Receipt {
             return None;
         }
         let source = Article::parse(wire.as_bytes()).ok()?;
+        if self
+            .marker
+            .as_ref()
+            .is_some_and(|marker| !bound_body(marker, source.body()))
+        {
+            return None;
+        }
         let article = Article::new(
             faction_articles::Headers {
                 message_id: "<receipt577@member.faction.invalid>".into(),
@@ -109,9 +198,35 @@ impl Receipt {
         self.reader.endpoint.hide(0);
     }
 
+    #[cfg(peer_tls)]
+    pub(crate) fn disconnect(&mut self) {
+        let (ReceiptEndpoint::Live(publisher), ReceiptEndpoint::Live(reader)) =
+            (&mut self.publisher, &mut self.reader)
+        else {
+            panic!("live receipt required")
+        };
+        super::native::Link::disconnect(publisher, reader);
+    }
+
     pub(crate) fn expire(&mut self) {
         assert_eq!(self.reader.check(EXPIRY), Err(Stop));
     }
+}
+
+fn bound_body(marker: &str, body: &str) -> bool {
+    let Some(suffix) = marker.strip_prefix("Transfer581-") else {
+        return false;
+    };
+    suffix.len() == 16
+        && suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        && body == format!("{marker}\n{BODY}")
+}
+
+#[cfg(peer_tls)]
+pub(crate) fn rejected_peer() {
+    super::native::Link::reject_untrusted();
 }
 
 impl Drop for Receipt {
@@ -301,4 +416,54 @@ fn actual_member_still_cannot_read_hidden_or_expired_receipts() {
         assert!(receipt.article_for(&member).is_none());
         assert!(receipt.article_for(&member).is_none());
     }
+}
+
+#[test]
+fn unique_transfer_marker_binds_the_complete_original_body() {
+    let marker = "Transfer581-0123456789abcdef";
+    let body = format!("{marker}\n{BODY}");
+    assert!(bound_body(marker, &body));
+    for altered in [
+        BODY.into(),
+        body.replace("0123456789abcdef", "fedcba9876543210"),
+        body.replace("Last577Line", "substituted"),
+        format!("{body}\nextra"),
+    ] {
+        assert!(!bound_body(marker, &altered));
+    }
+    for invalid in [
+        "",
+        "Transfer581-short",
+        "Transfer581-0123456789abcdeF",
+        "Transfer581-0123456789abcdef\n",
+    ] {
+        assert!(!bound_body(invalid, &body));
+    }
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn live_receipt_uses_the_verified_transfer_and_observes_publisher_loss() {
+    let marker = "Transfer581-0123456789abcdef";
+    let mut receipt = Receipt::live(marker);
+    let secret = "e".repeat(32);
+    receipt.receiver().register("member581", &secret).unwrap();
+    receipt.set_member_status("member581", Status::Approved);
+    let member = receipt
+        .receiver()
+        .authenticate("member581", &secret)
+        .unwrap();
+    let article = receipt.article_for(&member).expect("verified live receipt");
+    assert_eq!(article.body(), format!("{NOTICE}\n{marker}\n{BODY}"));
+    receipt.disconnect();
+    assert!(receipt.reader.off());
+    assert!(receipt.reader.endpoint.active.is_none());
+    assert!(receipt.article_for(&member).is_none());
+    assert!(receipt.article_for(&member).is_none());
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn untrusted_peer_cannot_create_a_receipt() {
+    rejected_peer();
 }
