@@ -36,6 +36,27 @@ def check_private(data):
             'unexpected disclosure')
 
 
+def discovery_command(line):
+    return line.removesuffix(b'\r').upper()
+
+
+def observe_discovery(line, data, listed):
+    line = discovery_command(line)
+    require(b'faction.local.r2' not in data.lower(), 'other group exposed')
+    if line.split()[0] in (b'GROUP', b'LISTGROUP'):
+        require(listed, 'selection before discovery')
+    if data.startswith(b'215 '):
+        listing = data.split(b'\r\n', 1)[1]
+        if line in (b'LIST', b'LIST ACTIVE', b'LIST ACTIVE *'):
+            require(listing == b'faction.local.r1 1 1 n\r\n.\r\n', 'wrong active list')
+            return True
+        if line.startswith(b'LIST NEWSGROUPS'):
+            require(listing == b'faction.local.r1 Fixture570Room\r\n.\r\n', 'wrong descriptions')
+        if line == b'LIST SUBSCRIPTIONS':
+            require(listing == b'.\r\n', 'server supplied subscriptions')
+    return listed
+
+
 def validate(mode, screen, trace, author):
     check_private(screen)
     delivered = ('ARTICLE', 220) in trace or ('BODY', 222) in trace
@@ -59,7 +80,12 @@ def validate(mode, screen, trace, author):
         return
     require(b'Faction570Subject' not in screen and b'@authors.faction.invalid' not in screen,
             'article metadata exposed after denial')
-    if mode == 'after-group':
+    if mode == 'after-list':
+        require(('AUTHINFO PASS', 281) in trace and ('LIST ACTIVE', 215) in trace
+                and trace.index(('AUTHINFO PASS', 281)) < trace.index(('LIST ACTIVE', 215))
+                and trace[-1][1] == 502 and not any(code == 211 for _, code in trace),
+                'expected discovery followed by refusal before selection')
+    elif mode == 'after-group':
         require(('GROUP', 211) in trace and any(code == 502 for _, code in trace[trace.index(('GROUP', 211))+1:]),
                 'no revocation after selection')
     elif mode == 'other':
@@ -92,7 +118,8 @@ def response(proc, timeout=5):
     return data
 
 
-def interact(master, peer, proc, mode, token, trace):
+def interact(master, peer, proc, mode, token, trace, discover=False):
+    listed = False
     screen = bytearray()
     author = b''
     buf = bytearray()
@@ -118,6 +145,16 @@ def interact(master, peer, proc, mode, token, trace):
                 proc.stdin.flush()
                 data = response(proc)
                 code = int(data[:3])
+                if discover:
+                    request = discovery_command(bytes(line))
+                    seen = observe_discovery(request, data, listed)
+                    if seen and not listed:
+                        require(('AUTHINFO PASS', 281) in trace, 'discovery before authentication')
+                        print('active list request', request.decode('ascii'), flush=True)
+                        cmd = 'LIST ACTIVE'  # Normalized event, including a bare LIST.
+                    elif request in (b'LIST SUBSCRIPTIONS', b'LIST NEWSGROUPS', b'LIST OVERVIEW.FMT'):
+                        cmd = request.decode('ascii')
+                    listed = seen
                 trace.append((cmd, code))
                 if code in (220, 221, 224):
                     match = re.search(rb'author-[a-z0-9]+@authors\.faction\.invalid', data)
@@ -138,7 +175,10 @@ def interact(master, peer, proc, mode, token, trace):
                     raise
                 break
             require(len(screen) <= 131072 and token.encode() not in screen, 'unsafe terminal output')
-            if step == 0 and b'faction.local.r1' in screen and ('GROUP', 211) in trace:
+            if discover:
+                require(b'faction.local.r2' not in screen.lower(), 'unexpected group on screen')
+            ready_group = listed if discover else ('GROUP', 211) in trace
+            if step == 0 and b'faction.local.r1' in screen and ready_group:
                 os.write(master, b'\r')
                 step = 1
             elif step == 1 and b'Faction570Subject' in screen:

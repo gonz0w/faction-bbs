@@ -207,3 +207,103 @@ fn listgroup_cannot_select_another_room_or_reuse_the_previous_selection() {
     assert!(f.command("ARTICLE 1").unwrap().text.starts_with("412 "));
     f.finish().unwrap();
 }
+
+#[test]
+fn discovery_lists_only_the_authorized_group_and_description() {
+    let owned = Owned::new();
+    let mut f = owned.fixture(Mode::Approved);
+    login(&mut f);
+    for command in [
+        "LIST",
+        "LIST ACTIVE",
+        "LIST ACTIVE *",
+        "LIST ACTIVE faction.local.r1",
+    ] {
+        let reply = f.command(command).unwrap();
+        assert_eq!(
+            reply.text,
+            "215 active groups\r\nfaction.local.r1 1 1 n\r\n.\r\n"
+        );
+        assert!(!reply.close);
+    }
+    for command in ["LIST NEWSGROUPS", "LIST NEWSGROUPS *"] {
+        assert_eq!(
+            f.command(command).unwrap().text,
+            "215 descriptions\r\nfaction.local.r1 Fixture570Room\r\n.\r\n"
+        );
+    }
+    assert_eq!(
+        f.command("LIST ACTIVE faction.local.r2").unwrap().text,
+        "215 empty\r\n.\r\n"
+    );
+    assert_eq!(
+        f.command("ARTICLE 1").unwrap().text,
+        "412 select a group\r\n"
+    );
+    f.finish().unwrap();
+}
+
+#[test]
+fn pending_and_revoked_members_cannot_discover_group_metadata() {
+    for mode in [Mode::Pending, Mode::Revoked] {
+        let owned = Owned::new();
+        let mut f = owned.fixture(mode);
+        for command in ["LIST", "LIST ACTIVE", "LIST NEWSGROUPS"] {
+            assert_eq!(
+                f.command(command).unwrap().text,
+                "480 authentication required\r\n"
+            );
+        }
+        f.command("AUTHINFO USER member570").unwrap();
+        let reply = f
+            .command(&format!("AUTHINFO PASS {}", "a".repeat(32)))
+            .unwrap();
+        assert_eq!(reply.text, "481 authentication denied\r\n");
+        assert!(reply.close);
+        for command in ["LIST ACTIVE", "LIST NEWSGROUPS"] {
+            assert_eq!(
+                f.command(command).unwrap().text,
+                "480 authentication required\r\n"
+            );
+        }
+        f.finish().unwrap();
+    }
+}
+
+#[test]
+fn discovery_revocation_follows_an_actual_active_group_list() {
+    for listing in [
+        "LIST",
+        "LIST ACTIVE",
+        "LIST ACTIVE *",
+        "LIST ACTIVE faction.local.r1",
+    ] {
+        for next in [
+            "GROUP faction.local.r1",
+            "LIST ACTIVE",
+            "LIST NEWSGROUPS",
+            "ARTICLE 1",
+        ] {
+            let owned = Owned::new();
+            let mut f = owned.fixture(Mode::parse("after-list").unwrap());
+            login(&mut f);
+            for command in [
+                "LIST OVERVIEW.FMT",
+                "LIST NEWSGROUPS",
+                "LIST ACTIVE faction.local.r2",
+            ] {
+                assert!(f.command(command).unwrap().text.starts_with("215 "));
+                assert!(f.approved());
+            }
+            assert_eq!(
+                f.command(listing).unwrap().text,
+                "215 active groups\r\nfaction.local.r1 1 1 n\r\n.\r\n"
+            );
+            assert!(!f.approved());
+            let reply = f.command(next).unwrap();
+            assert_eq!(reply.text, "502 local access denied\r\n");
+            assert!(reply.close);
+            f.finish().unwrap();
+        }
+    }
+}

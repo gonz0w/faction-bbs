@@ -100,3 +100,6 @@ used a separate TLS connector for the same reader and test adapter. The
 connector verified an isolated issuer and endpoint address before the reader
 sent its synthetic credentials. The reader-to-connector hop used plaintext
 on loopback. Neither experiment provides a member service.
+
+The [fresh-profile discovery trial](verified-member-news.md#discovery-from-a-fresh-profile)
+then found and opened the authorized group without a preselected subscription.

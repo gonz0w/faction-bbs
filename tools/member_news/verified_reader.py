@@ -25,12 +25,12 @@ def check_denial(peer, case, error):
     require(peer.recv(1) == b'', 'reader sent data before verification')
 
 
-def run_adapter(root, env, adapter, board, master, secure, mode, token, trace):
+def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, discover):
     with subprocess.Popen([adapter, board, 'approved' if mode == 'other' else mode],
             cwd=root, env=dict(env, MEMBER_NEWS_TOKEN=token), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
-            author = interact(master, secure, proc, mode, token, trace)
+            author = interact(master, secure, proc, mode, token, trace, discover)
         finally:
             proc.stdin.close()
             try:
@@ -45,14 +45,22 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace):
         require(not board.exists(), 'board remains')
 
 
-def session(root, reader, adapter, mode, trace, ca, endpoints):
+def profile(root, mode, discover):
+    if discover:
+        require(not (root / 'groups').exists(), 'preexisting subscription file')
+        return ['--create']
+    group = 'faction.local.r2' if mode == 'other' else 'faction.local.r1'
+    (root / 'groups').write_text(group + ':\n')
+    return []
+
+
+def session(root, reader, adapter, mode, trace, ca, endpoints, discover):
     from tunnel import tunnel
 
     case = mode if mode in endpoints else 'trusted'
     token = secrets.token_hex(16)
     board = root / 'board'
-    group = 'faction.local.r2' if mode == 'other' else 'faction.local.r1'
-    (root / 'groups').write_text(group + ':\n')
+    options = profile(root, mode, discover)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         listener.listen(1)
@@ -73,7 +81,7 @@ def session(root, reader, adapter, mode, trace, ca, endpoints):
                 os.setsid()
                 fcntl.ioctl(0, termios.TIOCSCTTY, 0)
             child = subprocess.Popen([reader, '--nntp', '-n', '-k', '-C-', '-h', host,
-                                      '-i', 'config', '-f', 'groups'], cwd=root, env=env,
+                                      '-i', 'config', '-f', 'groups', *options], cwd=root, env=env,
                                      stdin=slave, stdout=slave, stderr=slave, preexec_fn=terminal)
         except BaseException:
             os.close(master)
@@ -87,7 +95,7 @@ def session(root, reader, adapter, mode, trace, ca, endpoints):
                 try:
                     with tunnel(peer, ca, endpoints[case]) as secure:
                         require(case == 'trusted', 'invalid server accepted')
-                        run_adapter(root, env, adapter, board, master, secure, mode, token, trace)
+                        run_adapter(root, env, adapter, board, master, secure, mode, token, trace, discover)
                         require(secure.client_bytes and secure.server_bytes, 'empty TLS stream')
                         print(mode, secure.tls_version, secure.client_bytes, secure.server_bytes)
                 except ssl.SSLCertVerificationError as error:
@@ -106,27 +114,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--reader', type=Path, required=True)
+    parser.add_argument('--discover', action='store_true', help='start with no subscription file')
     args = parser.parse_args()
+    issue = '575' if args.discover else '573'
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
     adapter = (target / 'adapter/member-news').resolve(strict=True)
     require(not args.target.is_symlink() and not target.stat().st_mode & 0o077
-            and (target / 'OWNED').read_bytes() == b'573\n'
+            and (target / 'OWNED').read_bytes() == (issue + '\n').encode()
             and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
-    with tempfile.TemporaryDirectory(prefix='trust573-', dir=target) as trust:
+    with tempfile.TemporaryDirectory(prefix=f'trust{issue}-', dir=target) as trust:
         ca, endpoints = certificate_set(Path(trust))
-        for mode in ('wrong-name', 'untrusted', 'approved', 'pending', 'revoked',
-                     'after-group', 'after-head', 'other'):
+        modes = ('wrong-name', 'untrusted', 'approved', 'pending', 'revoked',
+                 'after-group', 'after-head', 'other')
+        cases = [(mode, False) for mode in modes]
+        if args.discover:
+            cases.extend((mode, True) for mode in ('approved', 'pending', 'revoked', 'after-list'))
+        for mode, discover in cases:
             trace = []
-            with tempfile.TemporaryDirectory(prefix='news573-', dir=target) as directory:
+            with tempfile.TemporaryDirectory(prefix=f'news{issue}-', dir=target) as directory:
                 try:
-                    session(Path(directory), reader, adapter, mode, trace, ca, endpoints)
+                    session(Path(directory), reader, adapter, mode, trace, ca, endpoints, discover)
                 finally:
-                    print(mode, trace, flush=True)
+                    print('discovery' if discover else 'seeded', mode, trace, flush=True)
             require(not Path(directory).exists(), 'profile remains')
     require(not Path(trust).exists(), 'test identities remain')
-    print('Eight isolated cases passed, profiles, boards and trust removed, listeners closed')
+    print(len(cases), 'isolated cases passed, profiles, boards and trust removed, listeners closed')
 
 
 if __name__ == '__main__':

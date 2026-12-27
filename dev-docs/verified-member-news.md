@@ -93,3 +93,39 @@ This experiment covers one reader and one private test adapter. A supported
 member endpoint still needs account binding, concurrent-session behavior,
 local authorization and transport design. NetBSD operation remains unproved.
 Posting, reply references and explicit sharing consent require separate work.
+
+## Discovery from a fresh profile
+
+The [#575](https://github.com/gonz0w/faction-bbs/issues/575) follow-up used
+the same reader, isolated trust and local plaintext boundary to test group
+discovery. The prior trial's executed tool bytes are available at commit
+[`60eef66`](https://github.com/gonz0w/faction-bbs/tree/60eef66346df9890d60f51a4f3fa7b44dcf207a6/tools/member_news).
+The follow-up extended the test adapter and driver. It began without a
+subscription file or preselected group.
+
+The approved reader received the authorized group in the active list,
+selected it and displayed the exact authorized article. The server returned
+an empty subscriptions list. The actual reader sent bare `LIST`. The sanitized
+trace records that request as `LIST ACTIVE` after checking its content. Its
+successful sequence included `LIST OVERVIEW.FMT` 215, `LIST ACTIVE` 215,
+`LIST SUBSCRIPTIONS` 215, `GROUP` 211, `HEAD` 221 and `ARTICLE` 220.
+Pending and revoked accounts received 481 during authentication. When
+approval was withdrawn after the active list, `LIST SUBSCRIPTIONS` received
+502 before group selection. The BBS read cursor remained unchanged.
+
+Offline adapter checks exercised group descriptions and verified that lists
+and descriptions excluded the other room. The live reader did not request
+descriptions. The first live discovery attempt stalled because the driver's
+observation parser retained the CR from a command line. A failing offline
+regression reproduced that case. The correction normalized observation only
+and kept the wire and adapter bytes intact. The corrected run passed all
+twelve isolated cases, including the eight earlier reader regressions.
+Eleven Rust adapter checks and eighteen Python checks passed. The driver
+verified listener and process teardown and removed temporary profiles, boards,
+keys and trust material.
+
+To repeat discovery, obtain fresh staging and loopback authorization. Follow
+the [reproduction steps](#repeat-the-experiment) above with `issue575-OWNED`
+and marker `575` in place of `issue573-OWNED` and `573`. Run the live command
+with `--discover` appended. The same service, NetBSD and posting limits
+continue to apply.
