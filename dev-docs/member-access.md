@@ -94,3 +94,9 @@ one local article, refusal of posting and another room, and revocation after
 selection or header retrieval. The BBS read cursor stayed unchanged. The
 private adapter used synthetic credentials over loopback without TLS.
 It does not provide a member service.
+
+The later [endpoint verification experiment](verified-member-news.md)
+used a separate TLS connector for the same reader and test adapter. The
+connector verified an isolated issuer and endpoint address before the reader
+sent its synthetic credentials. The reader-to-connector hop used plaintext
+on loopback. Neither experiment provides a member service.
