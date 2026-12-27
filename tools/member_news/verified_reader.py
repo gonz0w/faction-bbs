@@ -25,9 +25,28 @@ def check_denial(peer, case, error):
     require(peer.recv(1) == b'', 'reader sent data before verification')
 
 
-def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, discover, harness=False):
+def check_report(mode, report):
+    events = [line for line in report.splitlines() if line.startswith(b'peer581=')]
+    if mode == 'invited-live-untrusted':
+        require(events == [b'peer581=rejected'], 'missing peer rejection')
+        return
+    require(b'cursor=unchanged' in report, 'adapter state verification failed')
+    if mode.startswith('invited-live'):
+        expected = [b'peer581=verified']
+        if mode == 'invited-live-lost':
+            expected.append(b'peer581=lost')
+        require(events == expected, 'unconfirmed peer transfer or loss')
+
+
+def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, discover,
+                harness=False, peer_trust=None):
     selected = 'approved' if mode == 'other' else mode
     child_env = dict(env, MEMBER_NEWS_TOKEN=token)
+    marker = None
+    if mode.startswith('invited-live'):
+        require(harness and peer_trust, 'explicit board credentials required')
+        marker = b'Transfer581-' + secrets.token_hex(8).encode()
+        child_env.update(PAIRED_PULL_FIXTURES=str(peer_trust), TRANSFER_MARKER=marker.decode())
     command = [adapter, board, selected]
     if harness:
         child_env.update(MEMBER_NEWS_ROOT=str(board), MEMBER_NEWS_MODE=selected)
@@ -36,7 +55,7 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
             cwd=root, env=child_env, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
-            author = interact(master, secure, proc, mode, token, trace, discover, harness)
+            author = interact(master, secure, proc, mode, token, trace, discover, harness, marker)
         finally:
             proc.stdin.close()
             try:
@@ -44,8 +63,8 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
             finally:
                 stop(proc)
         report = proc.stderr.read()
-        require(proc.returncode == 0 and b'cursor=unchanged' in report,
-                'adapter state verification failed')
+        require(proc.returncode == 0, 'adapter failed')
+        check_report(mode, report)
         if mode == 'approved':
             require(b'projection from=' + author + b' ' in report, 'wrong projected alias')
         require(not board.exists(), 'board remains')
@@ -60,7 +79,7 @@ def profile(root, mode, discover):
     return []
 
 
-def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness=False):
+def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness=False, peer_trust=None):
     from tunnel import tunnel
 
     case = mode if mode in endpoints else 'trusted'
@@ -101,8 +120,13 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
                 try:
                     with tunnel(peer, ca, endpoints[case]) as secure:
                         require(case == 'trusted', 'invalid server accepted')
-                        run_adapter(root, env, adapter, board, master, secure, mode, token, trace, discover, harness)
-                        require(secure.client_bytes and secure.server_bytes, 'empty TLS stream')
+                        run_adapter(root, env, adapter, board, master, secure, mode, token, trace,
+                                    discover, harness, peer_trust)
+                        if mode == 'invited-live-untrusted':
+                            require(not secure.client_bytes and secure.server_bytes and
+                                    trace == [('greeting', 502)], 'unexpected member exchange')
+                        else:
+                            require(secure.client_bytes and secure.server_bytes, 'empty TLS stream')
                         print(mode, secure.tls_version, secure.client_bytes, secure.server_bytes)
                 except ssl.SSLCertVerificationError as error:
                     check_denial(peer, case, error)
@@ -120,11 +144,14 @@ def cases(issue):
     modes = ('wrong-name', 'untrusted', 'approved', 'pending', 'revoked',
              'after-group', 'after-head', 'other')
     matrix = [(mode, False) for mode in modes]
-    if issue in ('575', '579'):
+    if issue in ('575', '579', '581'):
         matrix.extend((mode, True) for mode in ('approved', 'pending', 'revoked', 'after-list'))
-    if issue == '579':
+    if issue in ('579', '581'):
         matrix.extend((mode, True) for mode in ('invited', 'invited-pending', 'invited-hidden',
                                                'invited-expired', 'invited-revoked'))
+    if issue == '581':
+        matrix.extend(('invited-live' + suffix, True) for suffix in
+                      ('', '-pending', '-hidden', '-revoked', '-lost', '-untrusted'))
     return matrix
 
 
@@ -133,10 +160,11 @@ def main():
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--reader', type=Path, required=True)
     trial = parser.add_mutually_exclusive_group()
+    trial.add_argument('--peer-tls', action='store_true', help='include the live #581 board link')
     trial.add_argument('--invited', action='store_true', help='include offline receipt projections')
     trial.add_argument('--discover', action='store_true', help='start with no subscription file')
     args = parser.parse_args()
-    issue = '579' if args.invited else '575' if args.discover else '573'
+    issue = '581' if args.peer_tls else '579' if args.invited else '575' if args.discover else '573'
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
@@ -146,12 +174,22 @@ def main():
             and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
     with tempfile.TemporaryDirectory(prefix=f'trust{issue}-', dir=target) as trust:
         ca, endpoints = certificate_set(Path(trust))
+        peer_trust = None
+        if args.peer_tls:
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from check_invited_news import credentials
+            peer_trust = Path(trust) / 'boards'
+            peer_trust.mkdir(mode=0o700)
+            for side in ('owner', 'subscriber'):
+                credentials(peer_trust, side)
         matrix = cases(issue)
         for mode, discover in matrix:
             trace = []
             with tempfile.TemporaryDirectory(prefix=f'news{issue}-', dir=target) as directory:
                 try:
-                    session(Path(directory), reader, adapter, mode, trace, ca, endpoints, discover, args.invited)
+                    session(Path(directory), reader, adapter, mode, trace, ca, endpoints, discover,
+                            args.invited or args.peer_tls, peer_trust)
                 finally:
                     print('discovery' if discover else 'seeded', mode, trace, flush=True)
             require(not Path(directory).exists(), 'profile remains')

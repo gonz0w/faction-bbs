@@ -8,10 +8,11 @@ import subprocess
 from reader import require
 
 
-def stage(root):
+def stage(root, live=False):
+    marker = b'581\n' if live else b'579\n'
     require(root.resolve() == root and not root.stat().st_mode & 0o077
-            and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == b'579\n',
-            'private #579 target required')
+            and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == marker,
+            'matching private target required')
     here = Path(__file__).resolve().parent
     tests = here.parents[1] / 'crates/faction-core/tests'
     source = tests / 'article_session'
@@ -21,6 +22,12 @@ def stage(root):
         shutil.copyfile(path, src / path.name)
     for name in ('adapter.rs', 'tests.rs', 'invited.rs'):
         shutil.copyfile(here / name, src / name)
+    if live:
+        shutil.copyfile(here / 'link.rs', src / 'link.rs')
+        with (src / 'single.rs').open('a') as out:
+            out.write('\n#[path = "single_tls.rs"]\nmod native;\n')
+        with (src / 'single_tls.rs').open('a') as out:
+            out.write('\n#[path = "link.rs"]\nmod link;\npub(super) use link::Link;\n')
     # Expose only the test receipt wrapper through the model's private modules.
     for parent, child in [('model', 'independent'), ('independent', 'endpoint'),
                           ('endpoint', 'single'), ('single', 'invited')]:
@@ -28,6 +35,8 @@ def stage(root):
             if child == 'invited':
                 out.write('\n#[path = "invited.rs"]\nmod invited;\n')
             out.write(f'\npub(crate) use {child}::Receipt;\n')
+            if live:
+                out.write(f'pub(crate) use {child}::rejected_peer;\n')
     root_text = (tests / 'article_session.rs').read_text()
     (src / 'lib.rs').write_text(root_text.replace('article_session/model.rs', 'model.rs') + '''
 mod adapter;
@@ -44,15 +53,19 @@ fn serve() {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', type=Path, required=True)
+    parser.add_argument('--peer-tls', action='store_true', help='build the #581 private carrier tests')
     args = parser.parse_args()
     os.umask(0o077)
     root = args.target.absolute()
-    src = stage(root)
+    src = stage(root, args.peer_tls)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]
     for name in ('faction_core', 'faction_articles'):
         command += ['--extern', name + '=' + str(output / ('lib' + name + '.rlib'))]
+    if args.peer_tls:
+        command += ['--cfg', 'peer_tls', '--extern', 'openssl=' + str(output / 'libopenssl.rlib'),
+                    '-L', 'native=' + str(Path(os.environ['OPENSSL_DIR']) / 'lib')]
     subprocess.run(command + ['-o', root / 'adapter/member-news'], check=True, timeout=120)
 
 

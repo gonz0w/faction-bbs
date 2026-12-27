@@ -65,7 +65,7 @@ NOTICE = (b'Either operator can read this. Blackout may misstate authorship or c
 def invited_private(data):
     check_private(data)
     require(not any(word in data.lower() for word in
-                    (b'p541', b'author-', b'raven', b'first570line', b'faction570subject')),
+                    (b'p541', b'private key', b'begin certificate', b'author-', b'raven', b'first570line', b'faction570subject')),
             'local or peer detail in invited projection')
 
 
@@ -95,7 +95,17 @@ def validate_invited(mode, screen, trace, author):
         require(mode == 'invited-pending' and ('AUTHINFO PASS', 481) in trace, 'missing pending denial')
 
 
-def validate(mode, screen, trace, author):
+def validate(mode, screen, trace, author, marker=None):
+    if mode.startswith('invited-live'):
+        require(marker is not None and re.fullmatch(rb'Transfer581-[0-9a-f]{16}', marker),
+                'missing transfer identity')
+        if mode == 'invited-live':
+            require(screen.count(marker) == 1 and
+                    screen.find(NOTICE[-1]) < screen.find(marker) < screen.find(b'First577Line'),
+                    'reader did not display this transfer')
+        else:
+            require(b'Transfer581-' not in screen, 'transfer exposed after denial')
+        mode = mode.replace('invited-live', 'invited').replace('invited-lost', 'invited-expired')
     if mode.startswith('invited'):
         return validate_invited(mode, screen, trace, author)
     check_private(screen)
@@ -161,7 +171,7 @@ def response(proc, timeout=5, harness=False):
     return data
 
 
-def interact(master, peer, proc, mode, token, trace, discover=False, harness=False):
+def interact(master, peer, proc, mode, token, trace, discover=False, harness=False, marker=None):
     listed = False
     screen = bytearray()
     author = b''
@@ -171,6 +181,11 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
     subject = b'Invited577Subject' if invited else b'Faction570Subject'
     last = b'Last577Line' if invited else b'Last570Line'
     greeting = response(proc, harness=harness)
+    if mode == 'invited-live-untrusted':
+        require(greeting == b'502 peer unavailable\r\n', 'invalid peer did not fail closed')
+        peer.sendall(greeting)
+        trace.append(('greeting', 502))
+        return b''
     require(greeting.startswith(b'201 '), 'expected read-only greeting')
     peer.sendall(greeting)
     end = time.monotonic() + 15
@@ -214,7 +229,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 require(token.encode() not in data, 'unexpected server disclosure')
                 peer.sendall(data)
                 if code in (481, 502, 411):
-                    validate(mode, screen, trace, author)
+                    validate(mode, screen, trace, author, marker)
                     return author
             require(len(buf) < 512, 'line limit')
         if master in ready:
@@ -235,7 +250,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 os.write(master, b' ')
                 step = 2
             if step == 2 and last in screen and author and author in screen:
-                validate(mode, screen, trace, author)
+                validate(mode, screen, trace, author, marker)
                 return author
     markers = [s.decode() for s in (b'faction.local.r1', b'Posting not allowed', b'Faction570Subject',
                b'First570Line', b'Last570Line', b'Password', b'Error', b'Press', b'Quit') if s in screen]

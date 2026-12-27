@@ -426,3 +426,17 @@ fn invited_login_uses_the_receiving_board_and_its_nonzero_cursor() {
     assert!(fixture.project().unwrap().body().contains("First577Line"));
     fixture.finish().unwrap();
 }
+
+#[cfg(peer_tls)]
+#[test]
+fn live_transfer_marker_has_a_fixed_shape_and_is_not_a_credential() {
+    assert!(transfer_marker("Transfer581-0123456789abcdef").is_ok());
+    for invalid in [
+        "",
+        "Transfer581-abc",
+        "Transfer581-0123456789abcde\n",
+        "0123456789abcdef0123456789abcdef",
+    ] {
+        assert!(transfer_marker(invalid).is_err());
+    }
+}
