@@ -307,3 +307,103 @@ fn discovery_revocation_follows_an_actual_active_group_list() {
         }
     }
 }
+
+#[cfg(invited)]
+#[test]
+fn invited_member_projection_never_serves_the_local_fixture_or_peer_proof() {
+    let owned = Owned::new();
+    let mut f = owned.fixture(Mode::parse("invited").unwrap());
+    login(&mut f);
+    assert!(f.command("X555 PULL").unwrap().text.starts_with("500 "));
+    assert!(f.command("POST").unwrap().text.starts_with("440 "));
+    assert!(
+        f.command("GROUP faction.local.r1")
+            .unwrap()
+            .text
+            .starts_with("211 ")
+    );
+    for cmd in ["OVER 1", "HEAD 1", "ARTICLE 1", "BODY 1"] {
+        let data = f.command(cmd).unwrap().text;
+        for private in [
+            "First570Line",
+            "author-",
+            "X555",
+            "P541",
+            "raven",
+            "member570",
+        ] {
+            assert!(!data.contains(private));
+        }
+        if cmd != "BODY 1" {
+            assert!(data.contains("anonymous@blackout.invalid"));
+            assert!(data.contains("Invited577Subject"));
+        }
+        if matches!(cmd, "ARTICLE 1" | "BODY 1") {
+            let expected = f.project().unwrap().to_wire().unwrap();
+            let (headers, body) = expected.split_once("\r\n\r\n").unwrap();
+            let payload = data
+                .split_once("\r\n")
+                .unwrap()
+                .1
+                .strip_suffix(".\r\n")
+                .unwrap();
+            let stuffed = if cmd == "ARTICLE 1" {
+                let (received, text) = payload.split_once("\r\n\r\n").unwrap();
+                assert_eq!(received, headers);
+                text
+            } else {
+                payload
+            };
+            assert_eq!(stuffed, body.replace("\r\n.", "\r\n.."));
+            assert!(stuffed.contains("\r\nFirst577Line\r\n..Dot577Line\r\nLast577Line"));
+            let wire = format!("{headers}\r\n\r\n{}", stuffed.replace("\r\n..", "\r\n."));
+            assert_eq!(
+                Article::parse(wire.as_bytes()).unwrap().body(),
+                "Either operator can read this. Blackout may misstate authorship or consent.\nSession only. Shared text can disappear. Anyone can keep a copy.\nFirst577Line\n.Dot577Line\nLast577Line"
+            );
+        }
+    }
+    f.finish().unwrap();
+}
+
+#[cfg(invited)]
+#[test]
+fn invited_receipt_and_membership_are_required_for_each_request() {
+    let owned = Owned::new();
+    let mut pending = owned.fixture(Mode::parse("invited-pending").unwrap());
+    pending.command("AUTHINFO USER member570").unwrap();
+    assert!(
+        pending
+            .command(&format!("AUTHINFO PASS {}", "a".repeat(32)))
+            .unwrap()
+            .text
+            .starts_with("481 ")
+    );
+    pending.finish().unwrap();
+    for mode in ["invited-hidden", "invited-expired", "invited-revoked"] {
+        let mut f = owned.fixture(Mode::parse(mode).unwrap());
+        login(&mut f);
+        if mode != "invited-hidden" {
+            assert!(
+                f.command("GROUP faction.local.r1")
+                    .unwrap()
+                    .text
+                    .starts_with("211 ")
+            );
+            assert!(f.command("HEAD 1").unwrap().text.starts_with("221 "));
+        }
+        for cmd in [
+            "ARTICLE 1",
+            "BODY 1",
+            "HEAD 1",
+            "OVER 1",
+            "LIST",
+            "GROUP faction.local.r1",
+        ] {
+            let denied = f.command(cmd).unwrap();
+            assert!(denied.text.starts_with("502 ") || denied.text.starts_with("480 "));
+            assert!(!denied.text.contains("577"));
+        }
+        f.finish().unwrap();
+    }
+}
