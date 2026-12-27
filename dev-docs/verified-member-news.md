@@ -261,10 +261,11 @@ member revocation and loss of the publisher connection each withheld ARTICLE
 with 502. Failed peer trust produced a 502 greeting with zero member bytes
 forwarded. Already delivered headers can remain in the reader.
 
-The reader fixture injects time zero for the live transfer and access checks.
-The carrier tests exercise deadlines separately. The publisher disconnects at
-a controlled command boundary. The trial does not establish
-an autonomous idle scheduler. The first carrier run passed its tests but the
+The reader supplies zero as the time input for transfer and access checks.
+The native carrier still advances its clock using monotonic elapsed time.
+Separate carrier tests exercise deadlines. The publisher disconnects at a
+controlled command boundary. The trial does not establish an autonomous idle
+scheduler. The first carrier run passed its tests but the
 outer cleanup inventory omitted the expected `restore555` snapshot and restored
 board. The temporary tree was removed. A second run passed all 14 cases with
 the corrected inventory and verified deletion. The reader run removed its
