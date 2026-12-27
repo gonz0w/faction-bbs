@@ -234,3 +234,56 @@ python3 -B tools/member_news/verified_reader.py --target "$R" \
 The earlier connector's plaintext local hop and its trusted-device boundary
 still apply. Production member retrieval, authenticated board integration,
 posting and NetBSD operation remain separate work.
+
+## Private board carrier and member reader
+
+The [#581](https://github.com/gonz0w/faction-bbs/issues/581) fixture stages the
+[#555 private pull carrier](../crates/faction-core/tests/article_session/single_tls.rs)
+with the receiving-board member adapter. The #579 executed member tools remain
+available at [`f1d6624`](https://github.com/gonz0w/faction-bbs/tree/f1d6624c438cdfbfdf88ff11cf7a0a2998fe28c6/tools/member_news).
+The carrier uses TLS 1.3, pinned test certificates and a connection binding
+derived from the TLS exporter. The [bridge](../tools/member_news/link.rs)
+checks that the complete received canonical article matches the publisher's
+pending article. A fresh synthetic marker binds its body to the reader check.
+
+The fixture uses synthetic boards and test-only identity mappings. It does not
+establish a production member endpoint, a deployed board link or NetBSD
+operation. The member reader still depends on the trusted local plaintext hop
+described above. The offline run passed 70 Rust tests and 28 Python checks.
+The interactive `serve` entry was ignored and 14 live cases were filtered out.
+The reader display and the board carrier still require the authorized live run.
+
+To repeat the offline build and checks, select an existing OpenSSL 3 installation
+and create a fresh private target from the repository root.
+
+```sh
+set -e
+umask 077
+mkdir -p "$PWD/target"
+R="$PWD/target/issue581-OWNED"
+test ! -e "$R"
+mkdir -m 700 "$R"
+printf '581\n' > "$R/OWNED"
+mkdir "$R/adapter" "$R/test-tmp"
+export CARGO_TARGET_DIR="$R/rust"
+export TMPDIR="$R/test-tmp" MEMBER_NEWS_TEST_ROOT="$R/test-tmp"
+export OPENSSL_DIR=/path/to/openssl3
+export PATH="$OPENSSL_DIR/bin:$PATH"
+cargo +1.96.0 build --release --locked --offline -j 2 -p faction-core -p faction-articles
+cargo +1.96.0 build --release --locked --offline -j 2 --manifest-path crates/faction-provider/Cargo.toml -p openssl
+python3 -B tools/member_news/build_invited.py --target "$R" --peer-tls
+"$R/adapter/member-news" --test-threads=1 --skip '::native::' \
+  --skip 'live_receipt_uses_the_verified_transfer_and_observes_publisher_loss' \
+  --skip 'untrusted_peer_cannot_create_a_receipt'
+python3 -B -m unittest discover -s tools/member_news -p 'test_*.py'
+```
+
+After authorization for disposable reader staging and both loopback connections,
+follow the [reader staging instructions](member-newsreader.md#stage-the-reader)
+in the same target. Skip creation and marking of the existing target. Return to
+the repository root, ensure OpenSSL 3 is on `PATH`, and run the live cases.
+
+```sh
+python3 -B tools/member_news/verified_reader.py --target "$R" \
+  --reader "$R/slrn-1.0.3/src/objs/slrn" --peer-tls
+```
