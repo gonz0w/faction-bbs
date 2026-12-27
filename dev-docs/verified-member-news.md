@@ -147,15 +147,28 @@ headers for one paired-board origin and a test message ID. It retains the
 synthetic receipt body after notices about paired trust, operator visibility,
 session-only sharing, disappearing text and the possibility that copies
 persist. The private peer evidence and the original author alias stay out of
-the member projection. An operator or reader
-can retain text already delivered. Losing the session cannot recall it.
+the member projection. An operator or reader can retain text already delivered.
+Losing the session cannot recall it.
 
 The offline Rust run passed 63 tests, with the interactive `serve` entry
 ignored. The Python reader checks passed 23 tests. Five separate pipe-only
 smoke cases exercised the visible receipt, pending member, hidden receipt,
-session expiry after a header and revoked member after a header. These checks
-do not establish what an interactive reader displays. A separate live reader
-run is required for that observation.
+session expiry after a header and revoked member after a header.
+
+On macOS ARM64, the unmodified slrn 1.0.3 reader with S-Lang 2.3.3 displayed
+the paired origin, both notice lines and the exact synthetic body in order.
+The driver checked the leading dot after NNTP unstuffing. The reader used the
+same verified archives, native SSL disabled and the separate #573 connector.
+The approved case negotiated TLS 1.3 and received HEAD 221 and ARTICLE 220.
+
+The pending member received 481 at authentication. A hidden receipt caused
+502 on the reader's POST probe. After HEAD 221, the model expired the session
+in one case and the adapter revoked the member in another. Both returned
+502 for ARTICLE and withheld the body. Headers already delivered could remain in the reader. Local posts and
+the nonzero BBS read cursor remained unchanged. All 17 isolated cases passed,
+including 12 earlier reader regressions. The driver verified listener closure
+and process teardown and removed the temporary profiles, boards, keys and trust.
+The receipt came from separate synthetic model boards with controlled time.
 
 To repeat the offline checks, create a fresh private target from the
 repository root. Build the model and test adapter in that target.

@@ -103,3 +103,7 @@ on loopback. Neither experiment provides a member service.
 
 The [fresh-profile discovery trial](verified-member-news.md#discovery-from-a-fresh-profile)
 then found and opened the authorized group without a preselected subscription.
+The [invited receipt trial](verified-member-news.md#invited-receipt-projection)
+displayed a synthetic paired-board receipt and its trust and lifetime notices
+in the same reader. The receipt came from an offline model, and the test does
+not establish a member service or a live board-to-board connection.
