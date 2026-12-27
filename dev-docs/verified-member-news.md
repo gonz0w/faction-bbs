@@ -251,7 +251,24 @@ establish a production member endpoint, a deployed board link or NetBSD
 operation. The member reader still depends on the trusted local plaintext hop
 described above. The offline run passed 70 Rust tests and 28 Python checks.
 The interactive `serve` entry was ignored and 14 live cases were filtered out.
-The reader display and the board carrier still require the authorized live run.
+
+On macOS ARM64 with OpenSSL 3.6.3, all 14 carrier cases passed with temporary
+identities. All 23 slrn reader cases passed, including 17 earlier regressions.
+The live-link reader displayed the paired origin, both notices and the article
+containing the fresh marker. HEAD returned 221 and ARTICLE returned 220. Pending
+membership returned 481, and a hidden receipt returned 502. After HEAD 221,
+member revocation and loss of the publisher connection each withheld ARTICLE
+with 502. Failed peer trust produced a 502 greeting with zero member bytes
+forwarded. Already delivered headers can remain in the reader.
+
+The reader fixture injects time zero for the live transfer and access checks.
+The carrier tests exercise deadlines separately. The publisher disconnects at
+a controlled command boundary. The trial does not establish
+an autonomous idle scheduler. The first carrier run passed its tests but the
+outer cleanup inventory omitted the expected `restore555` snapshot and restored
+board. The temporary tree was removed. A second run passed all 14 cases with
+the corrected inventory and verified deletion. The reader run removed its
+profiles, boards and test identities, reaped children and closed listeners.
 
 To repeat the offline build and checks, select an existing OpenSSL 3 installation
 and create a fresh private target from the repository root.
@@ -279,9 +296,45 @@ python3 -B -m unittest discover -s tools/member_news -p 'test_*.py'
 ```
 
 After authorization for disposable reader staging and both loopback connections,
-follow the [reader staging instructions](member-newsreader.md#stage-the-reader)
+run the carrier tests with temporary board identities. The restore case creates
+`restore555/snapshot` and `restore555/restored` inside this temporary directory.
+The directory and its identities are removed on exit, including after a failure.
+
+```sh
+python3 -B - <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, 'tools')
+from check_invited_news import credentials
+
+target = Path(os.environ['CARGO_TARGET_DIR']).parent
+binary = target / 'adapter/member-news'
+with tempfile.TemporaryDirectory(prefix='carrier581-', dir=target) as directory:
+    fixture = Path(directory)
+    for side in ('owner', 'subscriber'):
+        credentials(fixture, side)
+    env = dict(os.environ, TMPDIR=directory, PAIRED_PULL_FIXTURES=directory)
+    result = subprocess.run([
+        binary, '::native::',
+        'live_receipt_uses_the_verified_transfer_and_observes_publisher_loss',
+        'untrusted_peer_cannot_create_a_receipt', '--test-threads=1'
+    ], env=env, capture_output=True, text=True, timeout=120)
+    print(result.stdout, end='')
+    assert result.returncode == 0 and '14 passed; 0 failed' in result.stdout
+    assert {p.name for p in fixture.iterdir()} == {
+        'owner.crt', 'owner.key', 'subscriber.crt', 'subscriber.key', 'restore555'}
+    assert {p.name for p in (fixture / 'restore555').iterdir()} == {'snapshot', 'restored'}
+assert not fixture.exists()
+PY
+```
+
+Follow the [reader staging instructions](member-newsreader.md#stage-the-reader)
 in the same target. Skip creation and marking of the existing target. Return to
-the repository root, ensure OpenSSL 3 is on `PATH`, and run the live cases.
+the repository root, ensure OpenSSL 3 is on `PATH`, and run the reader cases.
 
 ```sh
 python3 -B tools/member_news/verified_reader.py --target "$R" \
