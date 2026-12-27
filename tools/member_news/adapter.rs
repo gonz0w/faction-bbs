@@ -23,6 +23,7 @@ enum Mode {
     Approved,
     Pending,
     Revoked,
+    AfterList,
     AfterGroup,
     AfterHead,
 }
@@ -32,6 +33,7 @@ impl Mode {
             "approved" => Ok(Self::Approved),
             "pending" => Ok(Self::Pending),
             "revoked" => Ok(Self::Revoked),
+            "after-list" => Ok(Self::AfterList),
             "after-group" => Ok(Self::AfterGroup),
             "after-head" => Ok(Self::AfterHead),
             _ => Err("unknown fixture mode".into()),
@@ -204,6 +206,9 @@ impl Fixture {
             "LIST" => {
                 let listing = match argument {
                     "" | "ACTIVE" | "ACTIVE *" | "ACTIVE faction.local.r1" => {
+                        if self.mode == Mode::AfterList {
+                            self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
+                        }
                         format!("215 active groups\r\n{GROUP} 1 1 n\r\n.\r\n")
                     }
                     "NEWSGROUPS" | "NEWSGROUPS *" => {
