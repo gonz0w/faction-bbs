@@ -129,3 +129,64 @@ the [reproduction steps](#repeat-the-experiment) above with `issue575-OWNED`
 and marker `575` in place of `issue573-OWNED` and `573`. Run the live command
 with `--discover` appended. The same service, NetBSD and posting limits
 continue to apply.
+
+## Invited receipt projection
+
+The [#577](https://github.com/gonz0w/faction-bbs/issues/577) fixture joins a
+read-only member adapter to the earlier offline paired-board receipt model.
+The #575 discovery driver's executed source remains available at commit
+[`5ee87b7`](https://github.com/gonz0w/faction-bbs/tree/5ee87b79c3bdc1404223cb369dba24b51aaf9c7b/tools/member_news).
+The model transfers one synthetic article through its existing receipt
+checks. Its carrier identity and connection facts are injected. It does not
+connect live boards or prove an authenticated board-to-board service.
+
+The adapter checks the member's local approval and the current receipt before
+serving data. The receipt model checks the current session, local access,
+generation, identity and visibility. Its member projection uses fixed test
+headers for one paired-board origin and a test message ID. It retains the
+synthetic receipt body after notices about paired trust, operator visibility,
+session-only sharing, disappearing text and the possibility that copies
+persist. The private peer evidence and the original author alias stay out of
+the member projection. An operator or reader
+can retain text already delivered. Losing the session cannot recall it.
+
+The offline Rust run passed 63 tests, with the interactive `serve` entry
+ignored. The Python reader checks passed 23 tests. Five separate pipe-only
+smoke cases exercised the visible receipt, pending member, hidden receipt,
+session expiry after a header and revoked member after a header. These checks
+do not establish what an interactive reader displays. A separate live reader
+run is required for that observation.
+
+To repeat the offline checks, create a fresh private target from the
+repository root. Build the model and test adapter in that target.
+
+```sh
+set -e
+umask 077
+R="$PWD/target/issue577-OWNED"
+test ! -e "$R"
+mkdir -m 700 "$R"
+printf '577\n' > "$R/OWNED"
+export CARGO_TARGET_DIR="$R/rust"
+mkdir "$R/adapter" "$R/test-tmp"
+export TMPDIR="$R/test-tmp" MEMBER_NEWS_TEST_ROOT="$R/test-tmp"
+cargo +1.96.0 build --release --locked --offline -j 2 -p faction-core -p faction-articles
+python3 -B tools/member_news/build_invited.py --target "$R"
+"$R/adapter/member-news" --test-threads=1
+python3 -B -m unittest discover -s tools/member_news -p 'test_*.py'
+```
+
+With fresh authorization for disposable staging and local loopback, follow the
+[reader staging instructions](member-newsreader.md#stage-the-reader) in the
+same target. Skip the commands that create and mark the target, then run the
+archive retrieval and build commands there. Return to the repository root.
+The interactive driver can include the invited cases.
+
+```sh
+python3 -B tools/member_news/verified_reader.py --target "$R" \
+  --reader "$R/slrn-1.0.3/src/objs/slrn" --invited
+```
+
+The earlier connector's plaintext local hop and its trusted-device boundary
+still apply. Production member retrieval, authenticated board integration,
+posting and NetBSD operation remain separate work.

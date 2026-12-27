@@ -26,7 +26,19 @@ enum Mode {
     AfterList,
     AfterGroup,
     AfterHead,
+    #[cfg(invited)]
+    Invited(Access),
 }
+#[cfg(invited)]
+#[derive(Clone, Copy, PartialEq)]
+enum Access {
+    Visible,
+    Pending,
+    Hidden,
+    Expired,
+    Revoked,
+}
+
 impl Mode {
     fn parse(value: &str) -> Result<Self> {
         match value {
@@ -36,6 +48,16 @@ impl Mode {
             "after-list" => Ok(Self::AfterList),
             "after-group" => Ok(Self::AfterGroup),
             "after-head" => Ok(Self::AfterHead),
+            #[cfg(invited)]
+            "invited" => Ok(Self::Invited(Access::Visible)),
+            #[cfg(invited)]
+            "invited-pending" => Ok(Self::Invited(Access::Pending)),
+            #[cfg(invited)]
+            "invited-hidden" => Ok(Self::Invited(Access::Hidden)),
+            #[cfg(invited)]
+            "invited-expired" => Ok(Self::Invited(Access::Expired)),
+            #[cfg(invited)]
+            "invited-revoked" => Ok(Self::Invited(Access::Revoked)),
             _ => Err("unknown fixture mode".into()),
         }
     }
@@ -79,6 +101,8 @@ struct Fixture {
     baseline: Vec<faction_core::Post>,
     commands: usize,
     // Board drops before the directory guard.
+    #[cfg(invited)]
+    receipt: Option<crate::model::Receipt>,
     _owned: OwnedRoot,
 }
 impl Fixture {
@@ -128,7 +152,21 @@ impl Fixture {
             Mode::Revoked => board.set_status(&root, MEMBER, Status::Revoked)?,
             _ => (),
         }
+        #[cfg(invited)]
+        let receipt = if let Mode::Invited(access) = mode {
+            let mut receipt = crate::model::Receipt::new();
+            match access {
+                Access::Pending => board.set_status(&root, MEMBER, Status::Pending)?,
+                Access::Hidden => receipt.hide(),
+                _ => (),
+            }
+            Some(receipt)
+        } else {
+            None
+        };
         Ok(Self {
+            #[cfg(invited)]
+            receipt,
             board,
             root,
             token,
@@ -145,6 +183,13 @@ impl Fixture {
     }
     fn project(&mut self) -> Result<Article> {
         let member = self.author.as_ref().ok_or("not authenticated")?;
+        #[cfg(invited)]
+        if let Some(receipt) = &mut self.receipt {
+            self.board.posts(member, 1, 0)?;
+            return receipt
+                .article()
+                .ok_or_else(|| "receipt unavailable".into());
+        }
         Ok(self.board.room_article(member, self.post)?)
     }
     fn approved(&mut self) -> bool {
@@ -201,6 +246,12 @@ impl Fixture {
             self.author = None;
             self.selected = false;
             return Ok(Reply::closing("502 local access denied\r\n"));
+        }
+        #[cfg(invited)]
+        if self.receipt.as_mut().is_some_and(|r| r.article().is_none()) {
+            self.author = None;
+            self.selected = false;
+            return Ok(Reply::closing("502 receipt unavailable\r\n"));
         }
         match verb.as_str() {
             "LIST" => {
@@ -304,6 +355,16 @@ impl Fixture {
         if verb == "HEAD" && self.mode == Mode::AfterHead {
             self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
         }
+        #[cfg(invited)]
+        if verb == "HEAD" {
+            match self.mode {
+                Mode::Invited(Access::Expired) => self.receipt.as_mut().unwrap().expire(),
+                Mode::Invited(Access::Revoked) => {
+                    self.board.set_status(&self.root, MEMBER, Status::Revoked)?
+                }
+                _ => (),
+            }
+        }
         Ok(Reply::line(response))
     }
     fn finish(mut self) -> Result<()> {
@@ -330,6 +391,13 @@ fn frame(out: &mut impl Write, text: &str) -> Result<()> {
     Ok(())
 }
 pub fn run() -> Result<()> {
+    #[cfg(invited)]
+    let mut args = [
+        std::env::var("MEMBER_NEWS_ROOT")?,
+        std::env::var("MEMBER_NEWS_MODE")?,
+    ]
+    .into_iter();
+    #[cfg(not(invited))]
     let mut args = std::env::args().skip(1);
     let path = PathBuf::from(args.next().ok_or("fresh root required")?);
     let mode = Mode::parse(&args.next().ok_or("mode required")?)?;

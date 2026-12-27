@@ -57,7 +57,47 @@ def observe_discovery(line, data, listed):
     return listed
 
 
+ORIGIN = b'anonymous@blackout.invalid'
+NOTICE = (b'Either operator can read this. Blackout may misstate authorship or consent.',
+          b'Session only. Shared text can disappear. Anyone can keep a copy.')
+
+
+def invited_private(data):
+    check_private(data)
+    require(not any(word in data.lower() for word in
+                    (b'p541', b'author-', b'raven', b'first570line', b'faction570subject')),
+            'local or peer detail in invited projection')
+
+
+def validate_invited(mode, screen, trace, author):
+    invited_private(screen)
+    lines = (b'First577Line', b'.Dot577Line', b'Last577Line')
+    subject = b'Invited577Subject'
+    if mode == 'invited':
+        require(author == ORIGIN and ORIGIN in screen and subject in screen,
+                'missing paired origin or subject')
+        require(('AUTHINFO PASS', 281) in trace and ('POST', 440) in trace
+                and ('GROUP', 211) in trace and ('ARTICLE', 220) in trace, 'incomplete receipt')
+        positions = [screen.find(marker) for marker in (*NOTICE, *lines)]
+        require(-1 not in positions and positions == sorted(positions) and b'..Dot577Line' not in screen,
+                'missing trust notice or receipt text')
+        return
+    require(not any(line in screen for line in lines)
+            and not any(code in (220, 222) for _, code in trace), 'receipt body after denial')
+    if mode in ('invited-expired', 'invited-revoked'):
+        require(subject in screen and ('HEAD', 221) in trace
+                and ('ARTICLE', 502) in trace[trace.index(('HEAD', 221))+1:], 'missing receipt denial')
+        return
+    require(subject not in screen and ORIGIN not in screen, 'hidden receipt headers')
+    if mode == 'invited-hidden':
+        require(('AUTHINFO PASS', 281) in trace and trace[-1][1] == 502, 'missing visibility denial')
+    else:
+        require(mode == 'invited-pending' and ('AUTHINFO PASS', 481) in trace, 'missing pending denial')
+
+
 def validate(mode, screen, trace, author):
+    if mode.startswith('invited'):
+        return validate_invited(mode, screen, trace, author)
     check_private(screen)
     delivered = ('ARTICLE', 220) in trace or ('BODY', 222) in trace
     if mode == 'approved':
@@ -94,7 +134,7 @@ def validate(mode, screen, trace, author):
         require(('AUTHINFO PASS', 481) in trace, 'no membership denial')
 
 
-def response(proc, timeout=5):
+def response(proc, timeout=5, harness=False):
     deadline = time.monotonic() + timeout
 
     def read_part(limit):
@@ -105,6 +145,9 @@ def response(proc, timeout=5):
         require(part, 'adapter closed mid-frame')
         return part
 
+    if harness:
+        for expected in b'\nrunning 1 test\n':
+            require(read_part(1)[0] == expected, 'unexpected test driver banner')
     header = bytearray()
     while (digit := read_part(1)) != b'\n':
         require(len(header) < 5 and digit.isdigit(), 'invalid frame header')
@@ -118,13 +161,16 @@ def response(proc, timeout=5):
     return data
 
 
-def interact(master, peer, proc, mode, token, trace, discover=False):
+def interact(master, peer, proc, mode, token, trace, discover=False, harness=False):
     listed = False
     screen = bytearray()
     author = b''
     buf = bytearray()
     peer.settimeout(2)
-    greeting = response(proc)
+    invited = mode.startswith('invited')
+    subject = b'Invited577Subject' if invited else b'Faction570Subject'
+    last = b'Last577Line' if invited else b'Last570Line'
+    greeting = response(proc, harness=harness)
     require(greeting.startswith(b'201 '), 'expected read-only greeting')
     peer.sendall(greeting)
     end = time.monotonic() + 15
@@ -160,6 +206,10 @@ def interact(master, peer, proc, mode, token, trace, discover=False):
                     match = re.search(rb'author-[a-z0-9]+@authors\.faction\.invalid', data)
                     if match:
                         author = match[0]
+                if invited:
+                    invited_private(data)
+                    if code in (220, 221, 224) and ORIGIN in data:
+                        author = ORIGIN
                 check_private(data)
                 require(token.encode() not in data, 'unexpected server disclosure')
                 peer.sendall(data)
@@ -181,10 +231,10 @@ def interact(master, peer, proc, mode, token, trace, discover=False):
             if step == 0 and b'faction.local.r1' in screen and ready_group:
                 os.write(master, b'\r')
                 step = 1
-            elif step == 1 and b'Faction570Subject' in screen:
+            elif step == 1 and subject in screen:
                 os.write(master, b' ')
                 step = 2
-            if step == 2 and b'Last570Line' in screen and author and author in screen:
+            if step == 2 and last in screen and author and author in screen:
                 validate(mode, screen, trace, author)
                 return author
     markers = [s.decode() for s in (b'faction.local.r1', b'Posting not allowed', b'Faction570Subject',
