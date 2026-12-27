@@ -14,6 +14,9 @@ class Invited(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 stage(root)
             (root / 'OWNED').write_bytes(b'577\n')
+            with self.assertRaises(AssertionError):
+                stage(root)
+            (root / 'OWNED').write_bytes(b'579\n')
             src = stage(root)
             self.assertIn('mod invited;', (src / 'single.rs').read_text())
             self.assertIn('mod adapter;', (src / 'lib.rs').read_text())
@@ -65,7 +68,7 @@ class Invited(unittest.TestCase):
     def test_invited_run_keeps_regressions_and_discovery(self):
         from verified_reader import cases
         baseline = cases('575')
-        matrix = cases('577')
+        matrix = cases('579')
         self.assertEqual(len(baseline), 12)
         self.assertEqual(matrix[:12], baseline)
         self.assertEqual(matrix[12:], [(name, True) for name in

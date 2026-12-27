@@ -407,3 +407,22 @@ fn invited_receipt_and_membership_are_required_for_each_request() {
         f.finish().unwrap();
     }
 }
+
+#[cfg(invited)]
+#[test]
+fn invited_login_uses_the_receiving_board_and_its_nonzero_cursor() {
+    let owned = Owned::new();
+    let mut fixture = owned.fixture(Mode::parse("invited").unwrap());
+    login(&mut fixture);
+    assert!(
+        !owned.0.join("session/board").exists(),
+        "separate adapter board"
+    );
+    assert_eq!(fixture.baseline.len(), 2);
+    assert_eq!(fixture.baseline[0].body, "local read577");
+    assert_eq!(fixture.baseline[1].body, "local unread577");
+    assert_eq!(fixture.read, fixture.baseline[0].id);
+    assert!(fixture.read > 0);
+    assert!(fixture.project().unwrap().body().contains("First577Line"));
+    fixture.finish().unwrap();
+}

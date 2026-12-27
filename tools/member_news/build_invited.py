@@ -1,4 +1,4 @@
-"""Build the #577 member adapter with an isolated copy of the offline receipt model."""
+"""Build the #579 member adapter with an isolated copy of the offline receipt model."""
 import argparse
 import os
 from pathlib import Path
@@ -10,8 +10,8 @@ from reader import require
 
 def stage(root):
     require(root.resolve() == root and not root.stat().st_mode & 0o077
-            and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == b'577\n',
-            'private #577 target required')
+            and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == b'579\n',
+            'private #579 target required')
     here = Path(__file__).resolve().parent
     tests = here.parents[1] / 'crates/faction-core/tests'
     source = tests / 'article_session'

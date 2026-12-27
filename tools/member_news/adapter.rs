@@ -88,9 +88,33 @@ impl Reply {
         }
     }
 }
+enum Source {
+    Local(Board, Session),
+    #[cfg(invited)]
+    Invited(Box<crate::model::Receipt>),
+}
+
+impl Source {
+    fn board(&mut self) -> &mut Board {
+        match self {
+            Self::Local(board, _) => board,
+            #[cfg(invited)]
+            Self::Invited(receipt) => receipt.receiver(),
+        }
+    }
+
+    fn status(&mut self, status: Status) -> Result<()> {
+        match self {
+            Self::Local(board, root) => board.set_status(root, MEMBER, status)?,
+            #[cfg(invited)]
+            Self::Invited(receipt) => receipt.set_member_status(MEMBER, status),
+        }
+        Ok(())
+    }
+}
+
 struct Fixture {
-    board: Board,
-    root: Session,
+    source: Source,
     token: String,
     mode: Mode,
     author: Option<Session>,
@@ -101,8 +125,6 @@ struct Fixture {
     baseline: Vec<faction_core::Post>,
     commands: usize,
     // Board drops before the directory guard.
-    #[cfg(invited)]
-    receipt: Option<crate::model::Receipt>,
     _owned: OwnedRoot,
 }
 impl Fixture {
@@ -113,13 +135,56 @@ impl Fixture {
         fs::DirBuilder::new().mode(0o700).create(path)?;
         fs::write(path.join("OWNED"), b"570\n")?;
         let owned = OwnedRoot(path.into());
+        let (source, read, post, baseline) = match mode {
+            #[cfg(invited)]
+            Mode::Invited(access) => {
+                let mut receipt = Box::new(crate::model::Receipt::new());
+                receipt.receiver().register(MEMBER, &token)?;
+                receipt.set_member_status(MEMBER, Status::Approved);
+                let board = receipt.receiver();
+                let member = board.authenticate(MEMBER, &token)?;
+                let baseline = board.posts(&member, 1, 0)?;
+                let [first, last] = baseline.as_slice() else {
+                    return Err("expected two local posts".into());
+                };
+                let (read, post) = (first.id, last.id);
+                board.mark_read(&member, 1, read)?;
+                assert_eq!(board.unread_cursor(&member, 1)?, read);
+                match access {
+                    Access::Pending => receipt.set_member_status(MEMBER, Status::Pending),
+                    Access::Hidden => receipt.hide(),
+                    _ => (),
+                }
+                (Source::Invited(receipt), read, post, baseline)
+            }
+            _ => Self::local(path, mode, &token)?,
+        };
+        Ok(Self {
+            source,
+            token,
+            mode,
+            author: None,
+            username: None,
+            selected: false,
+            post,
+            read,
+            baseline,
+            commands: 0,
+            _owned: owned,
+        })
+    }
+    fn local(
+        path: &Path,
+        mode: Mode,
+        token: &str,
+    ) -> Result<(Source, i64, i64, Vec<faction_core::Post>)> {
         let mut board = Board::open(&path.join("board"))?;
         let root_secret = request_id()?;
         board.bootstrap("sysop570", &root_secret)?;
         let root = board.authenticate("sysop570", &root_secret)?;
-        board.register(MEMBER, &token)?;
+        board.register(MEMBER, token)?;
         board.set_status(&root, MEMBER, Status::Approved)?;
-        let member = board.authenticate(MEMBER, &token)?;
+        let member = board.authenticate(MEMBER, token)?;
         let read = board
             .post(&member, 1, &request_id()?, "Earlier570Read", None)?
             .id;
@@ -152,50 +217,22 @@ impl Fixture {
             Mode::Revoked => board.set_status(&root, MEMBER, Status::Revoked)?,
             _ => (),
         }
-        #[cfg(invited)]
-        let receipt = if let Mode::Invited(access) = mode {
-            let mut receipt = crate::model::Receipt::new();
-            match access {
-                Access::Pending => board.set_status(&root, MEMBER, Status::Pending)?,
-                Access::Hidden => receipt.hide(),
-                _ => (),
-            }
-            Some(receipt)
-        } else {
-            None
-        };
-        Ok(Self {
-            #[cfg(invited)]
-            receipt,
-            board,
-            root,
-            token,
-            mode,
-            author: None,
-            username: None,
-            selected: false,
-            post,
-            read,
-            baseline,
-            commands: 0,
-            _owned: owned,
-        })
+        Ok((Source::Local(board, root), read, post, baseline))
     }
     fn project(&mut self) -> Result<Article> {
         let member = self.author.as_ref().ok_or("not authenticated")?;
         #[cfg(invited)]
-        if let Some(receipt) = &mut self.receipt {
-            self.board.posts(member, 1, 0)?;
+        if let Source::Invited(receipt) = &mut self.source {
             return receipt
-                .article()
+                .article_for(member)
                 .ok_or_else(|| "receipt unavailable".into());
         }
-        Ok(self.board.room_article(member, self.post)?)
+        Ok(self.source.board().room_article(member, self.post)?)
     }
     fn approved(&mut self) -> bool {
         self.author
             .as_ref()
-            .is_some_and(|s| self.board.posts(s, 1, 0).is_ok())
+            .is_some_and(|s| self.source.board().posts(s, 1, 0).is_ok())
     }
     fn command(&mut self, line: &str) -> Result<Reply> {
         self.commands += 1;
@@ -229,7 +266,7 @@ impl Fixture {
             if kind.eq_ignore_ascii_case("PASS") {
                 let matches = self.username.as_deref() == Some(MEMBER) && value == self.token;
                 if matches {
-                    self.author = self.board.authenticate(MEMBER, value).ok();
+                    self.author = self.source.board().authenticate(MEMBER, value).ok();
                 }
                 if !matches || !self.approved() {
                     self.author = None;
@@ -248,7 +285,13 @@ impl Fixture {
             return Ok(Reply::closing("502 local access denied\r\n"));
         }
         #[cfg(invited)]
-        if self.receipt.as_mut().is_some_and(|r| r.article().is_none()) {
+        if let Source::Invited(receipt) = &mut self.source
+            && self
+                .author
+                .as_ref()
+                .and_then(|session| receipt.article_for(session))
+                .is_none()
+        {
             self.author = None;
             self.selected = false;
             return Ok(Reply::closing("502 receipt unavailable\r\n"));
@@ -258,7 +301,7 @@ impl Fixture {
                 let listing = match argument {
                     "" | "ACTIVE" | "ACTIVE *" | "ACTIVE faction.local.r1" => {
                         if self.mode == Mode::AfterList {
-                            self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
+                            self.source.status(Status::Revoked)?;
                         }
                         format!("215 active groups\r\n{GROUP} 1 1 n\r\n.\r\n")
                     }
@@ -285,7 +328,7 @@ impl Fixture {
                     return Ok(Reply::line("412 select a group\r\n"));
                 }
                 if self.mode == Mode::AfterGroup {
-                    self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
+                    self.source.status(Status::Revoked)?;
                 }
                 let ids = if verb == "LISTGROUP" {
                     "1\r\n.\r\n"
@@ -353,15 +396,18 @@ impl Fixture {
             return Err("response bound exceeded".into());
         }
         if verb == "HEAD" && self.mode == Mode::AfterHead {
-            self.board.set_status(&self.root, MEMBER, Status::Revoked)?;
+            self.source.status(Status::Revoked)?;
         }
         #[cfg(invited)]
         if verb == "HEAD" {
             match self.mode {
-                Mode::Invited(Access::Expired) => self.receipt.as_mut().unwrap().expire(),
-                Mode::Invited(Access::Revoked) => {
-                    self.board.set_status(&self.root, MEMBER, Status::Revoked)?
+                Mode::Invited(Access::Expired) => {
+                    let Source::Invited(receipt) = &mut self.source else {
+                        return Err("missing receipt".into());
+                    };
+                    receipt.expire();
                 }
+                Mode::Invited(Access::Revoked) => self.source.status(Status::Revoked)?,
                 _ => (),
             }
         }
@@ -370,12 +416,17 @@ impl Fixture {
     fn finish(mut self) -> Result<()> {
         // Transport is finished before this fixture-only inspection restores
         // approval and creates a fresh local session for checking the cursor.
-        self.board
-            .set_status(&self.root, MEMBER, Status::Approved)?;
-        let member = self.board.authenticate(MEMBER, &self.token)?;
-        assert_eq!(self.board.unread_cursor(&member, 1)?, self.read);
-        assert_eq!(self.board.posts(&member, 1, 0)?, self.baseline);
-        assert_eq!(self.board.room_article(&member, self.post)?.body(), BODY);
+        self.source.status(Status::Approved)?;
+        let member = self.source.board().authenticate(MEMBER, &self.token)?;
+        assert_eq!(self.source.board().unread_cursor(&member, 1)?, self.read);
+        assert_eq!(self.source.board().posts(&member, 1, 0)?, self.baseline);
+        match &mut self.source {
+            Source::Local(board, _) => {
+                assert_eq!(board.room_article(&member, self.post)?.body(), BODY)
+            }
+            #[cfg(invited)]
+            Source::Invited(_) => assert_eq!(self.baseline.last().unwrap().id, self.post),
+        }
         eprintln!(
             "intact posts={} cursor=unchanged value={}",
             self.baseline.len(),

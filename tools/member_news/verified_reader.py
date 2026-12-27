@@ -120,9 +120,9 @@ def cases(issue):
     modes = ('wrong-name', 'untrusted', 'approved', 'pending', 'revoked',
              'after-group', 'after-head', 'other')
     matrix = [(mode, False) for mode in modes]
-    if issue in ('575', '577'):
+    if issue in ('575', '579'):
         matrix.extend((mode, True) for mode in ('approved', 'pending', 'revoked', 'after-list'))
-    if issue == '577':
+    if issue == '579':
         matrix.extend((mode, True) for mode in ('invited', 'invited-pending', 'invited-hidden',
                                                'invited-expired', 'invited-revoked'))
     return matrix
@@ -136,7 +136,7 @@ def main():
     trial.add_argument('--invited', action='store_true', help='include offline receipt projections')
     trial.add_argument('--discover', action='store_true', help='start with no subscription file')
     args = parser.parse_args()
-    issue = '577' if args.invited else '575' if args.discover else '573'
+    issue = '579' if args.invited else '575' if args.discover else '573'
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
