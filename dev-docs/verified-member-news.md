@@ -140,10 +140,11 @@ The model transfers one synthetic article through its existing receipt
 checks. Its carrier identity and connection facts are injected. It does not
 connect live boards or prove an authenticated board-to-board service.
 
-The adapter checks the member's local approval and the current receipt before
-serving data. The receipt model checks the current session, local access,
-generation, identity and visibility. Its member projection uses fixed test
-headers for one paired-board origin and a test message ID. It retains the
+In this trial, the member adapter used a separate board and member account from
+the receipt model's receiving board. Both checked local approval before serving
+data. The receipt model also checked the current session, local access,
+generation, identity and visibility. Its member projection used fixed test
+headers for one paired-board origin and a test message ID. It retained the
 synthetic receipt body after notices about paired trust, operator visibility,
 session-only sharing, disappearing text and the possibility that copies
 persist. The private peer evidence and the original author alias stay out of
@@ -170,16 +171,46 @@ including 12 earlier reader regressions. The driver verified listener closure
 and process teardown and removed the temporary profiles, boards, keys and trust.
 The receipt came from separate synthetic model boards with controlled time.
 
+## Receiving-board member session
+
+The [#579](https://github.com/gonz0w/faction-bbs/issues/579) fixture tests the
+member session on the same receiving board that holds the verified receipt.
+The publisher remains a separate synthetic board. The previous #577 executed
+sources remain available at commit
+[`23cddba`](https://github.com/gonz0w/faction-bbs/tree/23cddba2b0aa91b9786b6994c5ffea505b0e957b/tools/member_news).
+
+Offline tests authenticated the member on the receiving board and passed that
+session to the receipt projection. An account on the publisher with the same
+handle and synthetic password did not confer access. Pending and revoked
+members were denied, as was a stale session after reapproval. An approved
+member could read even after the model's original receiving account was
+revoked. The tests also covered hidden and expired receipts. The offline run
+passed 68 Rust tests, with the interactive `serve` entry ignored, and 23 Python
+checks. The fixture uses synthetic boards and injected carrier identity. It
+does not establish a production member endpoint or a live board connection.
+
+The authorized macOS ARM64 loopback run passed all 17 reader cases with the
+same verified slrn and S-Lang archives and the #573 TLS connector. The
+approved case negotiated TLS 1.3. The reader displayed the paired origin,
+both trust and retention notices, and the exact synthetic body. Pending
+membership received 481 at authentication. A hidden receipt received 502 on
+the reader's POST probe. After HEAD 221, session expiry and member revocation
+each caused ARTICLE to receive 502 without the body. Previously delivered
+headers can remain in the reader. Local posts and the nonzero BBS read cursor
+remained unchanged. The driver verified listener and process teardown and
+removed the temporary profiles, boards, keys and trust.
+
 To repeat the offline checks, create a fresh private target from the
 repository root. Build the model and test adapter in that target.
 
 ```sh
 set -e
 umask 077
-R="$PWD/target/issue577-OWNED"
+mkdir -p "$PWD/target"
+R="$PWD/target/issue579-OWNED"
 test ! -e "$R"
 mkdir -m 700 "$R"
-printf '577\n' > "$R/OWNED"
+printf '579\n' > "$R/OWNED"
 export CARGO_TARGET_DIR="$R/rust"
 mkdir "$R/adapter" "$R/test-tmp"
 export TMPDIR="$R/test-tmp" MEMBER_NEWS_TEST_ROOT="$R/test-tmp"

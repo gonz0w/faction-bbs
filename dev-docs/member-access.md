@@ -107,3 +107,5 @@ The [invited receipt trial](verified-member-news.md#invited-receipt-projection)
 displayed a synthetic paired-board receipt and its trust and lifetime notices
 in the same reader. The receipt came from an offline model, and the test does
 not establish a member service or a live board-to-board connection.
+The [receiving-board session fixture](verified-member-news.md#receiving-board-member-session)
+checks access with a member authenticated on the board holding that receipt.

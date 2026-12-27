@@ -49,10 +49,29 @@ impl Receipt {
         }
     }
 
+    pub(crate) fn receiver(&mut self) -> &mut Board {
+        &mut self.reader.endpoint.site.board
+    }
+
+    pub(crate) fn set_member_status(&mut self, name: &str, status: Status) {
+        let site = &mut self.reader.endpoint.site;
+        site.board.set_status(&site.root, name, status).unwrap();
+    }
+
+    pub(crate) fn article_for(&mut self, member: &faction_core::Session) -> Option<Article> {
+        self.receiver().posts(member, 1, 0).ok()?;
+        self.project()
+    }
+
+    // Original model-only tests retain their local author check.
     pub(crate) fn article(&mut self) -> Option<Article> {
-        self.reader.check(0).ok()?;
         let site = &mut self.reader.endpoint.site;
         site.board.posts(&site.author, 1, 0).ok()?;
+        self.project()
+    }
+
+    fn project(&mut self) -> Option<Article> {
+        self.reader.check(0).ok()?;
         // The mapping comes from the verified carrier's configured peer.
         if PEERS[1 - self.reader.endpoint.side] != PEERS[A] {
             return None;
@@ -194,5 +213,92 @@ fn changed_receipt_identity_or_generation_cannot_reuse_the_view() {
             }
         }
         assert!(receipt.article().is_none());
+    }
+}
+
+#[test]
+fn member_projection_requires_the_actual_receiving_board_session() {
+    let mut receipt = Receipt::new();
+    let secret = "a".repeat(32);
+    receipt.receiver().register("member579", &secret).unwrap();
+    receipt.set_member_status("member579", Status::Approved);
+    let member = receipt
+        .receiver()
+        .authenticate("member579", &secret)
+        .unwrap();
+    assert!(receipt.article_for(&member).is_some());
+
+    let site = &mut receipt.publisher.endpoint.site;
+    site.board.register("member579", &secret).unwrap();
+    site.board
+        .set_status(&site.root, "member579", Status::Approved)
+        .unwrap();
+    let foreign = site.board.authenticate("member579", &secret).unwrap();
+    assert!(receipt.article_for(&foreign).is_none());
+    assert!(receipt.article_for(&member).is_some());
+}
+
+#[test]
+fn member_projection_rechecks_status_and_rejects_an_old_session_after_reapproval() {
+    for status in [Status::Pending, Status::Revoked] {
+        let mut receipt = Receipt::new();
+        let secret = "b".repeat(32);
+        receipt.receiver().register("member579", &secret).unwrap();
+        receipt.set_member_status("member579", Status::Approved);
+        let member = receipt
+            .receiver()
+            .authenticate("member579", &secret)
+            .unwrap();
+        assert!(receipt.article_for(&member).is_some());
+        receipt.set_member_status("member579", status);
+        assert!(receipt.article_for(&member).is_none());
+        receipt.set_member_status("member579", Status::Approved);
+        assert!(receipt.article_for(&member).is_none());
+        let fresh = receipt
+            .receiver()
+            .authenticate("member579", &secret)
+            .unwrap();
+        assert!(receipt.article_for(&fresh).is_some());
+    }
+}
+
+#[test]
+fn approved_member_does_not_depend_on_the_surrogate_model_account() {
+    let mut receipt = Receipt::new();
+    let secret = "c".repeat(32);
+    receipt.receiver().register("member579", &secret).unwrap();
+    receipt.set_member_status("member579", Status::Approved);
+    let member = receipt
+        .receiver()
+        .authenticate("member579", &secret)
+        .unwrap();
+    receipt.set_member_status("raven", Status::Revoked);
+    assert!(receipt.article().is_none());
+    let article = receipt
+        .article_for(&member)
+        .expect("actual approved receiver member");
+    assert_eq!(article.headers().from, "anonymous@blackout.invalid");
+    assert!(article.body().ends_with(BODY));
+}
+
+#[test]
+fn actual_member_still_cannot_read_hidden_or_expired_receipts() {
+    for expired in [false, true] {
+        let mut receipt = Receipt::new();
+        let secret = "d".repeat(32);
+        receipt.receiver().register("member579", &secret).unwrap();
+        receipt.set_member_status("member579", Status::Approved);
+        let member = receipt
+            .receiver()
+            .authenticate("member579", &secret)
+            .unwrap();
+        assert!(receipt.article_for(&member).is_some());
+        if expired {
+            receipt.expire();
+        } else {
+            receipt.hide();
+        }
+        assert!(receipt.article_for(&member).is_none());
+        assert!(receipt.article_for(&member).is_none());
     }
 }
