@@ -246,6 +246,11 @@ impl Receipt {
     }
 
     #[cfg(peer_tls)]
+    pub(crate) fn sharing(&self) -> bool {
+        !self.publisher.off() && !self.reader.off()
+    }
+
+    #[cfg(peer_tls)]
     pub(crate) fn service(&mut self, now: u64, silent: bool, discarded: &mut [bool; 2]) -> bool {
         match self.idle_step(now, silent) {
             Ok(events) => {

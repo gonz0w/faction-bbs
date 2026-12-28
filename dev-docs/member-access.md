@@ -116,3 +116,5 @@ kept the receipt during healthy heartbeats and withheld its body after a
 silent timeout in a bounded fixture.
 The [member input trial](verified-member-news.md#heartbeats-during-member-input)
 then serviced the paired sessions while waiting for a complete command.
+The [member output trial](verified-member-news.md#heartbeats-during-stalled-member-output)
+then exercised bounded writes and withheld an incomplete response after timeout.

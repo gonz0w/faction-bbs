@@ -397,7 +397,9 @@ python3 -B tools/member_news/verified_reader.py --target "$R" \
 ## Heartbeats during member input
 
 The [#585](https://github.com/gonz0w/faction-bbs/issues/585) fixture services
-both board sessions while it waits for member input. The three new cases use a
+both board sessions while it waits for member input. Its executed member tools
+are preserved at [`ede2930`](https://github.com/gonz0w/faction-bbs/tree/ede2930480691a153f54e903c00e844fbbb952ac/tools/member_news).
+The three new cases use a
 private Unix socket pair for the adapter input. The adapter checks the board
 sessions around each bounded read, including while a command is incomplete.
 It retains the 512-byte command limit, sets a 20-millisecond read timeout
@@ -445,4 +447,56 @@ run the reader trial.
 ```sh
 python3 -B tools/member_news/verified_reader.py --target "$R" \
   --reader "$R/slrn-1.0.3/src/objs/slrn" --member-input
+```
+
+## Heartbeats during stalled member output
+
+The [#587](https://github.com/gonz0w/faction-bbs/issues/587) fixture uses a
+private duplex Unix socket between the adapter and test driver. The adapter
+limits pending output to 32,768 bytes and attempts writes in chunks of at most
+256 bytes. It checks board session and member authority around write attempts.
+The test injects `WouldBlock` after the response length line and the first four
+ARTICLE response bytes. Retries use a 20-millisecond wait and a bounded attempt
+count. The fixture checks a 40-second trial limit while it services the boards.
+
+On macOS ARM64 with OpenSSL 3.6.3, slrn 1.0.3 and S-Lang 2.3.3, the healthy
+case sent authenticated challenges on both session clocks at 5,008, 10,010
+and 15,022 milliseconds. The injected stall lasted 16,005 milliseconds. The
+driver waited 16,027 milliseconds and received all 619 ARTICLE response bytes
+once. It passed the complete response through the member TLS connector, and
+slrn displayed the transferred article and notices.
+
+In the silent case, the fixture withheld both board reads. It observed session
+discard at 15,009 milliseconds for the publisher and 15,008 milliseconds for
+the receiver. The injected stall lasted 14,681 milliseconds and the driver
+waited 14,706 milliseconds. The adapter sent the separate length line and only
+the four response bytes `220 ` to the private driver before closing the write
+side. The driver buffered the incomplete frame and forwarded none of it through
+the member TLS connector to slrn. Session and driver clocks have different
+start points. Bytes handed to a real downstream recipient could not be recalled.
+
+All 30 reader cases and 14 carrier cases passed. Local posts and the read cursor
+stayed intact. Temporary identities, profiles and boards were removed, children
+were reaped and listeners were closed. Offline tests used scripted writes and
+injected time to check partial progress, local approval, closure and bounds.
+The live test injected `WouldBlock` in the adapter's writer. It did not measure a
+full TLS send buffer. The bounded controller runs both synthetic boards in one
+process and does not establish a production service, independent hosts or
+NetBSD operation. The trusted local plaintext reader hop remains.
+
+To repeat the offline checks, follow the private target and build instructions
+in [Private board carrier and member reader](#private-board-carrier-and-member-reader)
+with `issue587-OWNED` and marker `587`. Replace `--peer-tls` with
+`--member-output` in the `build_invited.py` command. Run the same offline test
+and Python commands.
+
+With fresh authorization for reader staging and both loopback connections,
+use the preceding carrier test with the #587 target, then follow the
+[reader staging instructions](member-newsreader.md#stage-the-reader). Skip
+creation and marking of the existing target. Return to the repository root and
+run the reader trial.
+
+```sh
+python3 -B tools/member_news/verified_reader.py --target "$R" \
+  --reader "$R/slrn-1.0.3/src/objs/slrn" --member-output
 ```

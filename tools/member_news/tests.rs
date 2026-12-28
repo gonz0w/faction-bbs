@@ -576,3 +576,161 @@ fn timed_input_bounds_command_and_finishes_clean_or_partial_eof() {
     );
     assert_eq!(oversized.events.len(), 87);
 }
+
+#[cfg(peer_tls)]
+struct ScriptOutput {
+    now: std::rc::Rc<std::cell::Cell<u64>>,
+    events: std::collections::VecDeque<(u64, io::Result<usize>)>,
+    bytes: Vec<u8>,
+}
+#[cfg(peer_tls)]
+impl Write for ScriptOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let (now, result) = self.events.pop_front().expect("unexpected output attempt");
+        self.now.set(now);
+        let count = result?;
+        assert!(count <= bytes.len());
+        self.bytes.extend_from_slice(&bytes[..count]);
+        Ok(count)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[cfg(peer_tls)]
+fn output_script(events: impl IntoIterator<Item = (u64, io::Result<usize>)>) -> ScriptOutput {
+    ScriptOutput {
+        now: std::rc::Rc::new(std::cell::Cell::new(0)),
+        events: events.into_iter().collect(),
+        bytes: Vec::new(),
+    }
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn stalled_output_keeps_healthy_receipt_and_finishes_original_bytes_once() {
+    let mut receipt = crate::model::Receipt::new();
+    let text = b"220 First577Line\r\n";
+    let mut out = output_script([
+        (0, Ok(4)),
+        (5000, Err(io::ErrorKind::WouldBlock.into())),
+        (10000, Err(io::ErrorKind::TimedOut.into())),
+        (15000, Err(io::ErrorKind::Interrupted.into())),
+        (16000, Ok(text.len() - 4)),
+    ]);
+    let now = out.now.clone();
+    let mut discarded = [false; 2];
+    assert_eq!(
+        member_output(&mut out, text, || {
+            Ok(!receipt.service(now.get(), false, &mut discarded))
+        })
+        .unwrap(),
+        text.len()
+    );
+    assert_eq!(out.bytes, text);
+    assert!(receipt.article_at(now.get()).is_some());
+    assert_eq!(discarded, [false; 2]);
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn stalled_output_discards_before_another_article_byte_after_deadline() {
+    let mut receipt = crate::model::Receipt::new();
+    let text = b"220 First577Line\r\n";
+    let mut out = output_script([
+        (0, Ok(4)),
+        (5000, Err(io::ErrorKind::WouldBlock.into())),
+        (10000, Err(io::ErrorKind::TimedOut.into())),
+        (15000, Err(io::ErrorKind::WouldBlock.into())),
+        (16000, Ok(text.len() - 4)),
+    ]);
+    let now = out.now.clone();
+    let mut discarded = [false; 2];
+    assert_eq!(
+        member_output(&mut out, text, || {
+            Ok(!receipt.service(now.get(), true, &mut discarded))
+        })
+        .unwrap(),
+        4
+    );
+    assert_eq!(out.bytes, b"220 ");
+    assert_eq!(out.events.len(), 1);
+    assert_eq!(discarded, [true; 2]);
+    assert!(receipt.article_at(now.get()).is_none());
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn pending_output_rechecks_member_approval_before_resuming() {
+    let owned = Owned::new();
+    let mut fixture = owned.fixture(Mode::Approved);
+    login(&mut fixture);
+    let mut out = output_script([
+        (0, Ok(4)),
+        (1, Err(io::ErrorKind::WouldBlock.into())),
+        (2, Ok(4)),
+    ]);
+    let now = out.now.clone();
+    assert_eq!(
+        member_output(&mut out, b"220 body", || {
+            if now.get() == 1 {
+                fixture.source.status(Status::Revoked)?;
+            }
+            Ok(fixture.approved())
+        })
+        .unwrap(),
+        4
+    );
+    assert_eq!(out.bytes, b"220 ");
+    assert_eq!(out.events.len(), 1);
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn output_closure_bounds_and_time_budget_do_not_retry_forever() {
+    for error in [io::ErrorKind::BrokenPipe, io::ErrorKind::ConnectionReset] {
+        let mut closed = output_script([(0, Err(error.into()))]);
+        assert!(member_output(&mut closed, b"220 body", || Ok(true)).is_err());
+    }
+    let mut zero = output_script([(0, Ok(0))]);
+    assert!(member_output(&mut zero, b"220 body", || Ok(true)).is_err());
+    let mut oversized = output_script([]);
+    assert!(member_output(&mut oversized, &vec![b'x'; 32769], || Ok(true)).is_err());
+    let mut timed = output_script([
+        (40000, Err(io::ErrorKind::WouldBlock.into())),
+        (40001, Ok(1)),
+    ]);
+    let now = timed.now.clone();
+    assert!(
+        member_output(&mut timed, b"x", || {
+            if now.get() >= 40000 {
+                Err("trial time exceeded".into())
+            } else {
+                Ok(true)
+            }
+        })
+        .is_err()
+    );
+    assert_eq!(timed.events.len(), 1);
+    let mut attempts =
+        output_script((0..5000).map(|_| (0, Err(io::ErrorKind::Interrupted.into()))));
+    assert!(member_output(&mut attempts, b"x", || Ok(true)).is_err());
+    assert!(!attempts.events.is_empty());
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn closed_member_output_ends_the_trial_without_hiding_other_failures() {
+    for end in [
+        Ok(0),
+        Err(io::ErrorKind::BrokenPipe.into()),
+        Err(io::ErrorKind::ConnectionReset.into()),
+    ] {
+        let mut writer = output_script([(0, Ok(4)), (1, end)]);
+        let result = member_output(&mut writer, b"220 body", || Ok(true));
+        assert_eq!(output_progress(result).unwrap(), None);
+        assert_eq!(writer.bytes, b"220 ");
+    }
+    assert!(output_progress(Err("trial time exceeded".into())).is_err());
+    assert_eq!(output_progress(Ok(4)).unwrap(), Some(4));
+}

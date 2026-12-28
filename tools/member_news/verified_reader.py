@@ -15,7 +15,7 @@ import tempfile
 import termios
 
 from news_tls import certificate_set
-from reader import IDLE_MODES, INPUT_MODES, SPLIT, WAIT, interact, require, stop
+from reader import IDLE_MODES, INPUT_MODES, OUTPUT_MODES, SPLIT, STALL, WAIT, interact, require, stop
 
 
 def check_denial(peer, case, error):
@@ -59,12 +59,28 @@ def check_schedule(silent, rows):
     require(all(n == (2 if silent else 3) for n in count.values()), 'incomplete idle schedule')
 
 
-def check_report(mode, report):
+def check_report(mode, report, announced=None):
+    output = [line.removeprefix(b'output587=') for line in report.splitlines()
+              if line.startswith(b'output587=')]
+    if mode in OUTPUT_MODES:
+        require(len(output) == 1 and announced is not None, 'missing or duplicate output proof')
+        fields = output[0].split()
+        require(len(fields) == 4 and all(n.isdigit() for n in fields[1:]), 'invalid byte report')
+        elapsed, written, total = map(int, fields[1:])
+        require(4 < total == announced <= 32768, 'wrong announced length')
+        if mode == STALL:
+            require(fields[0] == b'expired' and written == 4 and 10000 < elapsed < 21000,
+                    'unconfirmed partial discard')
+        else:
+            require(fields[0] == b'complete' and written == total and 16000 <= elapsed < 21000,
+                    'unconfirmed delayed delivery')
+    else:
+        require(not output, 'unexpected output proof')
     rows = [line.removeprefix(b'idle583=') for line in report.splitlines() if line.startswith(b'idle583=')]
     if mode in IDLE_MODES:
         check_idle(mode, rows)
-    elif mode in (WAIT, SPLIT):
-        check_schedule(mode == SPLIT, rows)
+    elif mode in (WAIT, SPLIT) + OUTPUT_MODES:
+        check_schedule(mode in (SPLIT, STALL), rows)
     else:
         require(not rows, 'unexpected idle events')
     events = [line for line in report.splitlines() if line.startswith(b'peer581=')]
@@ -95,11 +111,15 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
     with ExitStack() as stack:
         source = subprocess.PIPE
         commands = None
-        if mode in INPUT_MODES:
+        sizes = []
+        output = None
+        if mode in INPUT_MODES + OUTPUT_MODES:
             source, writer = socket.socketpair()
             stack.enter_context(source)
             stack.enter_context(writer)
             commands = stack.enter_context(writer.makefile('wb'))
+            if mode in OUTPUT_MODES:
+                output = writer
         proc = stack.enter_context(subprocess.Popen(
             command, cwd=root, env=child_env, stdin=source,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE))
@@ -107,23 +127,29 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
             source.close()
         try:
             author = interact(master, secure, proc, mode, token, trace, discover, harness,
-                              marker, commands)
+                              marker, commands, output, sizes)
         finally:
             if commands is None:
                 proc.stdin.close()
             else:
                 commands.close()
-                writer.close()
+                if output is None:
+                    writer.close()
+                elif mode != STALL or not sizes:
+                    writer.shutdown(socket.SHUT_WR)
             try:
                 proc.wait(timeout=5)
             finally:
                 stop(proc)
         report = proc.stderr.read()
         require(proc.returncode == 0, 'adapter failed')
-        check_report(mode, report)
-        if mode in IDLE_MODES + INPUT_MODES:
+        if output is not None:
+            output.settimeout(1)
+            require(len(sizes) == 1 and not output.recv(1), 'extra or missing output')
+        check_report(mode, report, sizes[0] if sizes else None)
+        if mode in IDLE_MODES + INPUT_MODES + OUTPUT_MODES:
             for row in report.splitlines():
-                if row.startswith(b'idle583='):
+                if row.startswith((b'idle583=', b'output587=')):
                     print(row.decode('ascii'))
         if mode == 'approved':
             require(b'projection from=' + author + b' ' in report, 'wrong projected alias')
@@ -201,6 +227,8 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
 
 
 def cases(issue):
+    if issue == '587':
+        return cases('585') + [(mode, True) for mode in OUTPUT_MODES]
     if issue == '585':
         return cases('583') + [(mode, True) for mode in INPUT_MODES]
     if issue == '583':
@@ -229,9 +257,10 @@ def main():
     trial.add_argument('--discover', action='store_true', help='start with no subscription file')
     trial.add_argument('--idle', action='store_true', help='include the #583 post-header idle cases')
     trial.add_argument('--member-input', action='store_true', help='include the #585 timed input cases')
+    trial.add_argument('--member-output', action='store_true', help='include the #587 stalled output cases')
     args = parser.parse_args()
-    args.peer_tls = args.peer_tls or args.idle or args.member_input
-    issue = ('585' if args.member_input else '583' if args.idle else '581' if args.peer_tls
+    args.peer_tls = args.peer_tls or args.idle or args.member_input or args.member_output
+    issue = ('587' if args.member_output else '585' if args.member_input else '583' if args.idle else '581' if args.peer_tls
              else '579' if args.invited else '575' if args.discover else '573')
     os.umask(0o077)
     target = args.target.resolve(strict=True)
