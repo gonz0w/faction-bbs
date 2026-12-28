@@ -530,6 +530,218 @@ fn member_command(
 }
 
 #[cfg(peer_tls)]
+fn member_output(
+    output: &mut impl Write,
+    bytes: &[u8],
+    mut service: impl FnMut() -> Result<bool>,
+) -> Result<usize> {
+    if bytes.is_empty() || bytes.len() > 32768 {
+        return Err("pending output bound exceeded".into());
+    }
+    let mut sent = 0;
+    for _ in 0..4096 {
+        if !service()? {
+            return Ok(sent);
+        }
+        match output.write(&bytes[sent..bytes.len().min(sent + 256)]) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+            Ok(count) => sent += count,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+            Err(error) => return Err(error.into()),
+        }
+        if !service()? || sent == bytes.len() {
+            return Ok(sent);
+        }
+    }
+    Err("output attempt bound exceeded".into())
+}
+
+#[cfg(peer_tls)]
+fn output_progress(result: Result<usize>) -> Result<Option<usize>> {
+    match result {
+        Ok(sent) => Ok(Some(sent)),
+        Err(error)
+            if error.downcast_ref::<io::Error>().is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    io::ErrorKind::WriteZero
+                        | io::ErrorKind::BrokenPipe
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::NotConnected
+                )
+            }) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(peer_tls)]
+struct StallOutput<'a> {
+    output: &'a mut std::os::unix::net::UnixStream,
+    prefix: usize,
+    sent: usize,
+    stalled: Option<std::time::Instant>,
+}
+#[cfg(peer_tls)]
+impl Write for StallOutput<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.sent >= self.prefix {
+            if self.stalled.is_none() {
+                self.stalled = Some(std::time::Instant::now());
+            }
+            if self.stalled.unwrap().elapsed() < std::time::Duration::from_secs(16) {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+        }
+        let limit = if self.sent < self.prefix {
+            bytes.len().min(self.prefix - self.sent)
+        } else {
+            bytes.len()
+        };
+        let sent = self.output.write(&bytes[..limit])?;
+        self.sent += sent;
+        if self.sent == self.prefix && self.stalled.is_none() {
+            self.stalled = Some(std::time::Instant::now());
+        }
+        Ok(sent)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(peer_tls)]
+fn run_output(mut fixture: Fixture, silent: bool) -> Result<()> {
+    use std::{
+        net::Shutdown,
+        os::{fd::AsFd, unix::net::UnixStream},
+        time::{Duration, Instant},
+    };
+    struct WaitingInput(UnixStream);
+    impl Read for WaitingInput {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            let result = self.0.read(bytes);
+            if matches!(&result, Err(error) if error.kind() == io::ErrorKind::WouldBlock) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result
+        }
+    }
+    let socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    socket.set_nonblocking(true)?;
+    let mut output = socket.try_clone()?;
+    let mut input = WaitingInput(socket);
+    let start = Instant::now();
+    let mut discarded = [false; 2];
+    fn service(
+        fixture: &mut Fixture,
+        silent: bool,
+        discarded: &mut [bool; 2],
+        start: Instant,
+    ) -> Result<bool> {
+        if start.elapsed() >= Duration::from_secs(40) {
+            return Err("output trial time bound exceeded".into());
+        }
+        let Source::Invited(receipt) = &mut fixture.source else {
+            return Err("live receipt required".into());
+        };
+        receipt.service(0, silent, discarded);
+        Ok(receipt.sharing())
+    }
+    // Use the same bounded frame construction for greetings and all replies.
+    let greeting_text = "201 Faction570 read-only fixture\r\n";
+    let greeting = format!("{}\n{greeting_text}", greeting_text.len());
+    let greeting_sent = member_output(&mut output, greeting.as_bytes(), || {
+        service(&mut fixture, silent, &mut discarded, start)
+    });
+    let Some(sent) = output_progress(greeting_sent)? else {
+        return fixture.finish();
+    };
+    if sent != greeting.len() {
+        return Err("session expired before greeting".into());
+    }
+    loop {
+        let raw = member_command(&mut input, |_| {
+            service(&mut fixture, silent, &mut discarded, start)?;
+            Ok(())
+        })?;
+        let Some(mut raw) = raw else { break };
+        let mut reply = if !raw.ends_with(b"\r\n") || raw.len() > 512 {
+            Reply::closing("500 invalid command\r\n")
+        } else {
+            raw.truncate(raw.len() - 2);
+            match std::str::from_utf8(&raw) {
+                Ok(command) => fixture.command(command)?,
+                Err(_) => Reply::closing("500 invalid command\r\n"),
+            }
+        };
+        let article = reply.text.starts_with("220 ");
+        let length = reply.text.len();
+        let header = format!("{length}\n");
+        let mut pending = format!("{header}{}", reply.text).into_bytes();
+        reply.text = String::new();
+        let mut controlled = StallOutput {
+            output: &mut output,
+            prefix: header.len() + 4,
+            sent: 0,
+            stalled: None,
+        };
+        let progress = if article {
+            member_output(&mut controlled, &pending, || {
+                let alive = service(&mut fixture, silent, &mut discarded, start)?;
+                Ok(alive && fixture.approved() && fixture.project().is_ok())
+            })
+        } else {
+            member_output(controlled.output, &pending, || {
+                service(&mut fixture, silent, &mut discarded, start)
+            })
+        };
+        let Some(sent) = output_progress(progress)? else {
+            pending.fill(0);
+            break;
+        };
+        let stall_ms = controlled.stalled.map_or(0, |at| at.elapsed().as_millis());
+        let complete = sent == pending.len();
+        pending.fill(0);
+        pending.clear();
+        if article {
+            let count = sent.saturating_sub(header.len());
+            if complete {
+                assert!(!silent);
+                eprintln!("output587=complete {stall_ms} {count} {length}");
+            } else {
+                assert!(silent);
+                // Stop writes after either endpoint loses authority, while both
+                // local deadline checks complete before closing the response.
+                while !discarded.iter().all(|value| *value) {
+                    service(&mut fixture, silent, &mut discarded, start)?;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                assert_eq!(count, 4);
+                eprintln!("output587=expired {stall_ms} {count} {length}");
+                output.shutdown(Shutdown::Write)?;
+                break;
+            }
+        }
+        if !complete || reply.close {
+            output.shutdown(Shutdown::Write)?;
+            break;
+        }
+    }
+    fixture.finish()
+}
+
+#[cfg(peer_tls)]
 fn member_trial(name: &str) -> Option<bool> {
     match name {
         "invited-live-early" | "invited-live-wait" => Some(false),
@@ -623,7 +835,9 @@ pub fn run() -> Result<()> {
     #[cfg(peer_tls)]
     let mut fixture = if let Some(suffix) = name.strip_prefix("invited-live") {
         let mode = match suffix {
-            "-idle" | "-silent" | "-early" | "-wait" | "-split" => Mode::Invited(Access::Visible),
+            "-idle" | "-silent" | "-early" | "-wait" | "-split" | "-drain" | "-stall" => {
+                Mode::Invited(Access::Visible)
+            }
             _ => Mode::parse(&format!("invited{suffix}"))?,
         };
         let marker = std::env::var("TRANSFER_MARKER")?;
@@ -633,6 +847,10 @@ pub fn run() -> Result<()> {
     };
     #[cfg(not(peer_tls))]
     let mut fixture = Fixture::new(&path, Mode::parse(&name)?, token)?;
+    #[cfg(peer_tls)]
+    if matches!(name.as_str(), "invited-live-drain" | "invited-live-stall") {
+        return run_output(fixture, name == "invited-live-stall");
+    }
     #[cfg(peer_tls)]
     if let Some(silent) = member_trial(&name) {
         return run_member(fixture, silent);

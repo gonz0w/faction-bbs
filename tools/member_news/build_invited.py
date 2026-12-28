@@ -8,9 +8,9 @@ import subprocess
 from reader import require
 
 
-def stage(root, live=False, idle=False, member_input=False):
-    require(not (idle or member_input) or live, "idle requires the native carrier")
-    marker = b'585\n' if member_input else b'583\n' if idle else b'581\n' if live else b'579\n'
+def stage(root, live=False, idle=False, member_input=False, member_output=False):
+    require(not (idle or member_input or member_output) or live, "idle requires the native carrier")
+    marker = b'587\n' if member_output else b'585\n' if member_input else b'583\n' if idle else b'581\n' if live else b'579\n'
     require(root.resolve() == root and not root.stat().st_mode & 0o077
             and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == marker,
             'matching private target required')
@@ -57,11 +57,12 @@ def main():
     parser.add_argument('--peer-tls', action='store_true', help='build the #581 private carrier tests')
     parser.add_argument('--idle', action='store_true', help='build the #583 native idle trial')
     parser.add_argument('--member-input', action='store_true', help='build the #585 timed input trial')
+    parser.add_argument('--member-output', action='store_true', help='build the #587 stalled output trial')
     args = parser.parse_args()
-    live = args.peer_tls or args.idle or args.member_input
+    live = args.peer_tls or args.idle or args.member_input or args.member_output
     os.umask(0o077)
     root = args.target.absolute()
-    src = stage(root, live, args.idle, args.member_input)
+    src = stage(root, live, args.idle, args.member_input, args.member_output)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]

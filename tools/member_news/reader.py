@@ -57,6 +57,9 @@ def observe_discovery(line, data, listed):
     return listed
 
 
+DRAIN = 'invited-live-drain'
+STALL = 'invited-live-stall'
+OUTPUT_MODES = (DRAIN, STALL)
 EARLY = 'invited-live-early'
 WAIT = 'invited-live-wait'
 SPLIT = 'invited-live-split'
@@ -101,6 +104,9 @@ def validate_invited(mode, screen, trace, author):
 
 
 def validate(mode, screen, trace, author, marker=None):
+    if mode == DRAIN:
+        require(trace.count(('ARTICLE', 220)) == 1, 'expected one delayed article')
+        mode = WAIT
     if mode in INPUT_MODES:
         mode = IDLE_MODES[1 if mode == SPLIT else 0]
     if mode in IDLE_MODES:
@@ -156,14 +162,22 @@ def validate(mode, screen, trace, author, marker=None):
 
 
 def response(proc, timeout=5, harness=False):
+    return read_frame(proc.stdout, timeout, harness)[0]
+
+
+def output_article(source, mode):
+    return read_frame(source, 22, False, mode)
+
+
+def read_frame(source, timeout, harness, output_mode=None):
     deadline = time.monotonic() + timeout
 
-    def read_part(limit):
+    def read_part(limit, eof=False):
         remaining = deadline - time.monotonic()
-        require(remaining > 0 and select.select([proc.stdout], [], [], remaining)[0],
+        require(remaining > 0 and select.select([source], [], [], remaining)[0],
                 'adapter timeout')
-        part = os.read(proc.stdout.fileno(), limit)
-        require(part, 'adapter closed mid-frame')
+        part = os.read(source.fileno(), limit)
+        require(part or eof, 'adapter closed mid-frame')
         return part
 
     if harness:
@@ -176,10 +190,20 @@ def response(proc, timeout=5, harness=False):
     require(header and 0 < int(header) <= 32768, 'invalid response length')
     length = int(header)
     data = bytearray()
+    if output_mode is not None:
+        require(length > 4, 'short article frame')
+        while len(data) < 4:
+            data.extend(read_part(4 - len(data)))
+        require(data == b'220 ', 'unexpected article prefix')
+        if output_mode == STALL:
+            require(not read_part(1, eof=True), 'bytes after stalled prefix')
+            return None, length
     while len(data) < length:
         data.extend(read_part(length - len(data)))
     require(data.endswith(b'\r\n'), 'incomplete response')
-    return data
+    if output_mode is not None:
+        require(data.endswith(b'\r\n.\r\n'), 'incomplete article')
+    return data, length
 
 
 def split_article(out, proc, command):
@@ -198,7 +222,7 @@ def split_article(out, proc, command):
 
 
 def interact(master, peer, proc, mode, token, trace, discover=False, harness=False,
-             marker=None, commands=None):
+             marker=None, commands=None, output=None, sizes=None):
     out = proc.stdin if commands is None else commands
     header_time = None
     listed = False
@@ -209,7 +233,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
     invited = mode.startswith('invited')
     subject = b'Invited577Subject' if invited else b'Faction570Subject'
     last = b'Last577Line' if invited else b'Last570Line'
-    greeting = response(proc, harness=harness)
+    greeting = read_frame(output, 5, False)[0] if output is not None else response(proc, harness=harness)
     if mode == 'invited-live-untrusted':
         require(greeting == b'502 peer unavailable\r\n', 'invalid peer did not fail closed')
         peer.sendall(greeting)
@@ -217,7 +241,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
         return b''
     require(greeting.startswith(b'201 '), 'expected read-only greeting')
     peer.sendall(greeting)
-    end = time.monotonic() + (36 if mode in IDLE_MODES + INPUT_MODES else 15)
+    end = time.monotonic() + (36 if mode in IDLE_MODES + INPUT_MODES + OUTPUT_MODES else 15)
     step = 0
     while time.monotonic() < end:
         ready = select.select([peer, master], [], [], 0.2)[0]
@@ -238,7 +262,26 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 else:
                     out.write(line + b'\n')
                     out.flush()
-                data = response(proc)
+                if output is not None and cmd == 'ARTICLE':
+                    require(not sizes and trace[-1:] == [('HEAD', 221)], 'unexpected output request')
+                    started = time.monotonic()
+                    data, length = output_article(output, mode)
+                    elapsed = time.monotonic() - started
+                    sizes.append(length)
+                    print(mode, 'article wait ms', int(elapsed * 1000), 'announced bytes', length, flush=True)
+                    if mode == STALL:
+                        require(elapsed > 10 and data is None and b'Invited577Subject' in screen and
+                                not any(x in screen for x in (b'Transfer581-', b'First577Line',
+                                                               b'.Dot577Line', b'Last577Line')),
+                                'unexpected stalled article display')
+                        invited_private(screen)
+                        trace.append(('ARTICLE', 'incomplete'))
+                        return author
+                    require(elapsed > 15, 'healthy stall not exercised')
+                elif output is not None:
+                    data = read_frame(output, 5, False)[0]
+                else:
+                    data = response(proc)
                 if mode in INPUT_MODES and cmd == 'ARTICLE':
                     require(header_time is not None, 'missing header time')
                     elapsed = time.monotonic() - header_time
