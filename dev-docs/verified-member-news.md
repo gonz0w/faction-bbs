@@ -347,7 +347,9 @@ python3 -B tools/member_news/verified_reader.py --target "$R" \
 ## Heartbeats while the reader waits
 
 The [#583](https://github.com/gonz0w/faction-bbs/issues/583) trial extends the
-private carrier fixture. After slrn received HEAD 221, the driver held member
+private carrier fixture. Its executed member tools are preserved at
+[`ea2f4b5`](https://github.com/gonz0w/faction-bbs/tree/ea2f4b530b3cf8babbdc6a678ce9172ad957f2f9/tools/member_news).
+After slrn received HEAD 221, the driver held member
 input while one controller serviced both synthetic board endpoints. The
 controller polled their monotonic clocks every 20 milliseconds for a bounded
 16-second interval. The member driver separately measured its own wait and
@@ -390,4 +392,57 @@ repository root and run the reader trial.
 ```sh
 python3 -B tools/member_news/verified_reader.py --target "$R" \
   --reader "$R/slrn-1.0.3/src/objs/slrn" --idle
+```
+
+## Heartbeats during member input
+
+The [#585](https://github.com/gonz0w/faction-bbs/issues/585) fixture services
+both board sessions while it waits for member input. The three new cases use a
+private Unix socket pair for the adapter input. The adapter checks the board
+sessions around each bounded read, including while a command is incomplete.
+It retains the 512-byte command limit, sets a 20-millisecond read timeout
+and checks a 40-second trial limit in the input loop. This check cannot
+interrupt a blocked output write.
+
+On macOS ARM64 with OpenSSL 3.6.3, slrn 1.0.3 and S-Lang 2.3.3, an early
+ARTICLE returned 220 in less than one measured millisecond after HEAD. In the
+healthy wait case, ARTICLE returned 220 after 16,003 milliseconds and slrn
+displayed the transferred article and notices. Both boards sent authenticated
+challenges at 5,007, 10,012 and 15,019 milliseconds on their session clocks.
+Each accepted response advanced its deadline from the challenge send time.
+
+For the silent case, the driver received slrn's complete ARTICLE command
+through the member TLS connector. It then sent only `ART` to the adapter and
+held the remainder. The adapter sent private control frames to confirm receipt
+of the prefix and both session discards. These frames stayed within the test
+driver. The fixture withheld both board reads without EOF. Both boards reported
+discard at 15,019 milliseconds on their session clocks before the driver sent
+the remainder. ARTICLE then returned 502. The driver measured a 14,966
+millisecond prefix hold. Its clock and the session clocks have different start
+points, so those values do not form one timeline. The split was injected after
+TLS and does not establish that slrn fragments commands this way.
+
+All 28 reader cases and 14 carrier cases passed. Local posts and the read cursor
+stayed intact. Temporary identities, profiles and boards were removed, children
+were reaped and listeners were closed. The deterministic offline checks use
+injected time to cover early input, incomplete commands across deadlines,
+command bounds and EOF. The live trial uses monotonic elapsed time in one
+bounded controller. It does not establish a production service, independent
+hosts or NetBSD operation. The trusted local plaintext reader hop remains.
+
+To repeat the offline checks, follow the private target and build instructions
+in [Private board carrier and member reader](#private-board-carrier-and-member-reader)
+with `issue585-OWNED` and marker `585`. Replace `--peer-tls` with
+`--member-input` in the `build_invited.py` command. Run the same offline test
+and Python commands.
+
+With fresh authorization for reader staging and both loopback connections,
+use the preceding carrier test with the #585 target, then follow the
+[reader staging instructions](member-newsreader.md#stage-the-reader). Skip
+creation and marking of the existing target. Return to the repository root and
+run the reader trial.
+
+```sh
+python3 -B tools/member_news/verified_reader.py --target "$R" \
+  --reader "$R/slrn-1.0.3/src/objs/slrn" --member-input
 ```
