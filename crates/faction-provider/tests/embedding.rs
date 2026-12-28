@@ -262,9 +262,12 @@ fn with_cancel_session<T>(
     let cancel = Arc::new(AtomicBool::new(false));
     let value = thread::scope(|scope| {
         let (done, wait) = std::sync::mpsc::channel();
+        let (ready, connected) = std::sync::mpsc::channel();
         let client_cancel = cancel.clone();
+        let setup = Instant::now();
         let client = scope.spawn(move || {
             let client = c.client(addr, client_cancel, Some(who)).unwrap();
+            ready.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(15)).unwrap();
             drop(client);
         });
@@ -272,6 +275,11 @@ fn with_cancel_session<T>(
             .server()
             .accept(&listener, runtime, cancel.clone())
             .unwrap();
+        // Server acceptance can precede the client's final pin and cancellation
+        // checks. Run live-session actions only once both endpoints are ready.
+        connected
+            .recv_timeout(HANDSHAKE_LIMIT.saturating_sub(setup.elapsed()))
+            .expect("TLS client did not finish setup");
         let result = action(session, cancel);
         done.send(()).unwrap();
         let drain = Instant::now();

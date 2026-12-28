@@ -541,6 +541,11 @@ operator/relay deployment and independent interoperability. The selected
 [manifest](delegation-publication/manifest.json) SHA-256 is
 `dc6b9a7acff5aaa7daf9f14ce65222ff010fcaa780930a527dc872057e9e1388`; the existing recorded-file checker verifies its saved bytes.
 
+The [verifier inputs](delegation-verifier/inputs.json) and
+[publication inputs](delegation-publication/inputs.json) used the
+[embedding test before the client readiness change](https://github.com/gonz0w/faction-bbs/blob/992477426dbb2b45027f1c0f6a5a87d77ec5a66b/crates/faction-provider/tests/embedding.rs).
+Its SHA-256 is `306893cac526e9ae4be5195042c44b6ed9010b996dfc2f901231e9e63ce6a75c`.
+
 [Own-home encrypted attachments](own-home-attachments/README.md) records the explicit
 source-bound carrier, maximum-file classic/Unicode host and NetBSD journeys,
 manual interrupted-transfer recovery and independent mail/BBS/SFTP access during
