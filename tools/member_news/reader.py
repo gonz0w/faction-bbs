@@ -57,6 +57,7 @@ def observe_discovery(line, data, listed):
     return listed
 
 
+IDLE_MODES = ('invited-live-idle', 'invited-live-silent')
 ORIGIN = b'anonymous@blackout.invalid'
 NOTICE = (b'Either operator can read this. Blackout may misstate authorship or consent.',
           b'Session only. Shared text can disappear. Anyone can keep a copy.')
@@ -96,6 +97,10 @@ def validate_invited(mode, screen, trace, author):
 
 
 def validate(mode, screen, trace, author, marker=None):
+    if mode in IDLE_MODES:
+        require(('HEAD', 221) in trace and ('ARTICLE', 502 if mode == IDLE_MODES[1] else 220)
+                in trace[trace.index(('HEAD', 221))+1:], 'missing article after idle')
+        mode = 'invited-live' if mode == IDLE_MODES[0] else 'invited-live-lost'
     if mode.startswith('invited-live'):
         require(marker is not None and re.fullmatch(rb'Transfer581-[0-9a-f]{16}', marker),
                 'missing transfer identity')
@@ -188,7 +193,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
         return b''
     require(greeting.startswith(b'201 '), 'expected read-only greeting')
     peer.sendall(greeting)
-    end = time.monotonic() + 15
+    end = time.monotonic() + (36 if mode in IDLE_MODES else 15)
     step = 0
     while time.monotonic() < end:
         ready = select.select([peer, master], [], [], 0.2)[0]
@@ -247,6 +252,17 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 os.write(master, b'\r')
                 step = 1
             elif step == 1 and subject in screen:
+                if mode in IDLE_MODES:
+                    require(not buf and trace[-1] == ('HEAD', 221), 'unexpected pre-idle command')
+                    started = time.monotonic()
+                    waiting = select.select([peer, proc.stdout], [], [], 20)[0]
+                    require(peer not in waiting and proc.stdout in waiting, 'reader not idle or timer stalled')
+                    result = response(proc, timeout=1)
+                    elapsed = time.monotonic() - started
+                    expected = b'healthy\r\n' if mode == IDLE_MODES[0] else b'expired\r\n'
+                    require(result == expected and 15 < elapsed < 21, 'incorrect idle outcome or duration')
+                    require(not select.select([peer], [], [], 0)[0], 'reader sent data before release')
+                    print(mode, 'idle milliseconds before reader input', int(elapsed * 1000), flush=True)
                 os.write(master, b' ')
                 step = 2
             if step == 2 and last in screen and author and author in screen:

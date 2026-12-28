@@ -14,7 +14,7 @@ import tempfile
 import termios
 
 from news_tls import certificate_set
-from reader import interact, require, stop
+from reader import IDLE_MODES, interact, require, stop
 
 
 def check_denial(peer, case, error):
@@ -25,7 +25,41 @@ def check_denial(peer, case, error):
     require(peer.recv(1) == b'', 'reader sent data before verification')
 
 
+def check_idle(mode, rows):
+    silent = mode == IDLE_MODES[1]
+    outcome = b'expired' if silent else b'healthy'
+    last = rows[-1].split() if rows else []
+    require(len(last) == 2 and last[0] == outcome and last[1].isdigit()
+            and 16000 <= int(last[1]) < 21000, 'missing bounded idle outcome')
+    sent = {b'publisher': 0, b'receiver': 0}
+    count = dict.fromkeys(sent, 0)
+    discarded = set()
+    for row in rows[:-1]:
+        fields = row.split()
+        if fields[:1] == [b'discard']:
+            require(silent and len(fields) == 3 and fields[1] in sent
+                    and fields[1] not in discarded and count[fields[1]] == 2
+                    and fields[2].isdigit() and 15000 <= int(fields[2]) < 15500,
+                    'missing or mistimed session discard')
+            discarded.add(fields[1])
+            continue
+        require(len(fields) == 3 and fields[0] in sent and all(f.isdigit() for f in fields[1:]),
+                'invalid heartbeat evidence')
+        side, when, deadline = fields[0], int(fields[1]), int(fields[2])
+        require(5000 <= when - sent[side] <= 5500, 'heartbeat outside five-second cadence')
+        require(deadline == (15000 if silent else when + 15000), 'wrong send-time deadline')
+        sent[side] = when
+        count[side] += 1
+    require(not silent or discarded == set(sent), 'missing discard evidence')
+    require(all(n == (2 if silent else 3) for n in count.values()), 'incomplete idle schedule')
+
+
 def check_report(mode, report):
+    rows = [line.removeprefix(b'idle583=') for line in report.splitlines() if line.startswith(b'idle583=')]
+    if mode in IDLE_MODES:
+        check_idle(mode, rows)
+    else:
+        require(not rows, 'unexpected idle events')
     events = [line for line in report.splitlines() if line.startswith(b'peer581=')]
     if mode == 'invited-live-untrusted':
         require(events == [b'peer581=rejected'], 'missing peer rejection')
@@ -65,6 +99,10 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
         report = proc.stderr.read()
         require(proc.returncode == 0, 'adapter failed')
         check_report(mode, report)
+        if mode in IDLE_MODES:
+            for row in report.splitlines():
+                if row.startswith(b'idle583='):
+                    print(row.decode('ascii'))
         if mode == 'approved':
             require(b'projection from=' + author + b' ' in report, 'wrong projected alias')
         require(not board.exists(), 'board remains')
@@ -141,6 +179,8 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
 
 
 def cases(issue):
+    if issue == '583':
+        return cases('581') + [(mode, True) for mode in IDLE_MODES]
     modes = ('wrong-name', 'untrusted', 'approved', 'pending', 'revoked',
              'after-group', 'after-head', 'other')
     matrix = [(mode, False) for mode in modes]
@@ -163,8 +203,10 @@ def main():
     trial.add_argument('--peer-tls', action='store_true', help='include the live #581 board link')
     trial.add_argument('--invited', action='store_true', help='include offline receipt projections')
     trial.add_argument('--discover', action='store_true', help='start with no subscription file')
+    trial.add_argument('--idle', action='store_true', help='include the #583 post-header idle cases')
     args = parser.parse_args()
-    issue = '581' if args.peer_tls else '579' if args.invited else '575' if args.discover else '573'
+    args.peer_tls = args.peer_tls or args.idle
+    issue = '583' if args.idle else '581' if args.peer_tls else '579' if args.invited else '575' if args.discover else '573'
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
