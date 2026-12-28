@@ -241,6 +241,8 @@ The [#581](https://github.com/gonz0w/faction-bbs/issues/581) fixture stages the
 [#555 private pull carrier](../crates/faction-core/tests/article_session/single_tls.rs)
 with the receiving-board member adapter. The #579 executed member tools remain
 available at [`f1d6624`](https://github.com/gonz0w/faction-bbs/tree/f1d6624c438cdfbfdf88ff11cf7a0a2998fe28c6/tools/member_news).
+The #581 executed tools remain available at
+[`3f85fe6`](https://github.com/gonz0w/faction-bbs/tree/3f85fe60b85240aa14d10c364c6546fc6436a21e/tools/member_news).
 The carrier uses TLS 1.3, pinned test certificates and a connection binding
 derived from the TLS exporter. The [bridge](../tools/member_news/link.rs)
 checks that the complete received canonical article matches the publisher's
@@ -340,4 +342,52 @@ the repository root, ensure OpenSSL 3 is on `PATH`, and run the reader cases.
 ```sh
 python3 -B tools/member_news/verified_reader.py --target "$R" \
   --reader "$R/slrn-1.0.3/src/objs/slrn" --peer-tls
+```
+
+## Heartbeats while the reader waits
+
+The [#583](https://github.com/gonz0w/faction-bbs/issues/583) trial extends the
+private carrier fixture. After slrn received HEAD 221, the driver held member
+input while one controller serviced both synthetic board endpoints. The
+controller polled their monotonic clocks every 20 milliseconds for a bounded
+16-second interval. The member driver separately measured its own wait and
+checked that no reader command arrived before input resumed.
+
+On macOS ARM64 with OpenSSL 3.6.3, the healthy case sent authenticated
+challenges in both directions at approximately 5, 10 and 15 seconds on each
+session clock. Each accepted response set its deadline to the corresponding
+challenge send time plus 15 seconds. After a measured 16,006 milliseconds of
+reader waiting, ARTICLE returned 220. slrn displayed the same transferred
+article, origin and notices.
+
+In a separate case, the fixture withheld both board reads without sending EOF.
+The session deadlines remained at 15,000 milliseconds. Both boards had discarded
+their session state when observed at 15,014 milliseconds on their respective
+session clocks. The member driver resumed input after a measured 16,015
+milliseconds from its own wait start. ARTICLE then returned 502. The different
+clocks start at different points, so these figures are not a single timeline.
+Local posts and the read cursor remained unchanged. All 25 reader cases and
+14 carrier cases passed. The temporary identities, profiles and boards were
+removed, children were reaped and listeners were closed.
+
+The deterministic offline tests inject times around the five- and 15-second
+boundaries. The live trial uses elapsed monotonic time. Its bounded controller
+does not establish an independently scheduled production service. It does
+not establish NetBSD operation, independent hosts or a deployed member
+endpoint. The trusted local plaintext reader hop still applies.
+
+To repeat the offline checks, follow the private target and build instructions
+in the preceding section with `issue583-OWNED` and marker `583`. Replace
+`--peer-tls` with `--idle` in the `build_invited.py` command. Run the same
+offline test and Python commands.
+
+With fresh authorization for reader staging and both loopback connections,
+use the preceding carrier test with the same #583 target, then follow the
+[reader staging instructions](member-newsreader.md#stage-the-reader). Skip
+the commands that create and mark the existing target. Return to the
+repository root and run the reader trial.
+
+```sh
+python3 -B tools/member_news/verified_reader.py --target "$R" \
+  --reader "$R/slrn-1.0.3/src/objs/slrn" --idle
 ```

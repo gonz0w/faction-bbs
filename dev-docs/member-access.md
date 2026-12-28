@@ -111,3 +111,6 @@ The [receiving-board session fixture](verified-member-news.md#receiving-board-me
 checks access with a member authenticated on the board holding that receipt.
 The [private carrier trial](verified-member-news.md#private-board-carrier-and-member-reader)
 then displayed an article delivered between synthetic boards over mutual TLS.
+The [idle reader trial](verified-member-news.md#heartbeats-while-the-reader-waits)
+kept the receipt during healthy heartbeats and withheld its body after a
+silent timeout in a bounded fixture.
