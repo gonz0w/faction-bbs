@@ -25,6 +25,51 @@ impl Link {
         self.0.stop();
     }
 
+    pub(in super::super) fn discarded_at(&self) -> u128 {
+        assert!(self.0.endpoint.off());
+        assert!(self.0.endpoint.endpoint.active.is_none());
+        self.0.origin.elapsed().as_millis()
+    }
+
+    pub(in super::super) fn idle_step(
+        publisher: &mut Self,
+        reader: &mut Self,
+        now: u64,
+        silent: bool,
+    ) -> Result<[Option<(u64, u64)>; 2], Failure> {
+        fn pulse(
+            source: &mut Native,
+            destination: &mut Native,
+            now: u64,
+            silent: bool,
+        ) -> Result<Option<(u64, u64)>, Failure> {
+            if !source.probe(now)? {
+                return Ok(None);
+            }
+            let sent = source
+                .endpoint
+                .session
+                .as_ref()
+                .unwrap()
+                .challenges
+                .last()
+                .unwrap()
+                .sent;
+            if !silent {
+                assert_eq!(destination.read(now), Ok(None));
+                assert_eq!(source.read(now), Ok(None));
+                let run = source.endpoint.session.as_ref().unwrap();
+                assert!(run.challenges.is_empty());
+                assert_eq!(run.deadline, sent + EXPIRY);
+            }
+            Ok(Some((sent, source.endpoint.deadline().unwrap())))
+        }
+        Ok([
+            pulse(&mut publisher.0, &mut reader.0, now, silent)?,
+            pulse(&mut reader.0, &mut publisher.0, now, silent)?,
+        ])
+    }
+
     pub(in super::super) fn transfer(publisher: &mut Self, reader: &mut Self, body: &str) {
         super::stage(&mut publisher.0, body);
         let pending = publisher

@@ -440,3 +440,19 @@ fn live_transfer_marker_has_a_fixed_shape_and_is_not_a_credential() {
         assert!(transfer_marker(invalid).is_err());
     }
 }
+
+#[cfg(peer_tls)]
+#[test]
+fn idle_only_after_successful_live_header() {
+    assert_eq!(
+        idle_trial("invited-live-idle", "221 header\r\n"),
+        Some(false)
+    );
+    assert_eq!(
+        idle_trial("invited-live-silent", "221 header\r\n"),
+        Some(true)
+    );
+    assert_eq!(idle_trial("invited-live-silent", "502 denied\r\n"), None);
+    assert_eq!(idle_trial("invited-live", "221 header\r\n"), None);
+    assert_eq!(idle_trial("invited-live-idle", "220 article\r\n"), None);
+}

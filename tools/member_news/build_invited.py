@@ -8,8 +8,9 @@ import subprocess
 from reader import require
 
 
-def stage(root, live=False):
-    marker = b'581\n' if live else b'579\n'
+def stage(root, live=False, idle=False):
+    require(not idle or live, "idle requires the native carrier")
+    marker = b'583\n' if idle else b'581\n' if live else b'579\n'
     require(root.resolve() == root and not root.stat().st_mode & 0o077
             and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == marker,
             'matching private target required')
@@ -54,16 +55,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--peer-tls', action='store_true', help='build the #581 private carrier tests')
+    parser.add_argument('--idle', action='store_true', help='build the #583 native idle trial')
     args = parser.parse_args()
     os.umask(0o077)
     root = args.target.absolute()
-    src = stage(root, args.peer_tls)
+    src = stage(root, args.peer_tls or args.idle, args.idle)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]
     for name in ('faction_core', 'faction_articles'):
         command += ['--extern', name + '=' + str(output / ('lib' + name + '.rlib'))]
-    if args.peer_tls:
+    if args.peer_tls or args.idle:
         command += ['--cfg', 'peer_tls', '--extern', 'openssl=' + str(output / 'libopenssl.rlib'),
                     '-L', 'native=' + str(Path(os.environ['OPENSSL_DIR']) / 'lib')]
     subprocess.run(command + ['-o', root / 'adapter/member-news'], check=True, timeout=120)

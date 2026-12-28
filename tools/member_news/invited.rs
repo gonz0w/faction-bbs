@@ -198,6 +198,112 @@ impl Receipt {
         self.reader.endpoint.hide(0);
     }
 
+    fn idle_step(&mut self, now: u64, silent: bool) -> Result<[Option<(u64, u64)>; 2], Failure> {
+        // Evaluate both independent deadlines even when one has already expired.
+        let publisher = self.publisher.check(now);
+        let reader = self.reader.check(now);
+        publisher.and(reader)?;
+        match (&mut self.publisher, &mut self.reader) {
+            (ReceiptEndpoint::Offline(publisher), ReceiptEndpoint::Offline(reader)) => {
+                let sent = [publisher.challenge(now)?, reader.challenge(now)?];
+                if !silent {
+                    if let Some(challenge) = &sent[0] {
+                        let reply = reader.answer(now, challenge)?;
+                        publisher.reply(now, &reply)?;
+                    }
+                    if let Some(challenge) = &sent[1] {
+                        let reply = publisher.answer(now, challenge)?;
+                        reader.reply(now, &reply)?;
+                    }
+                }
+                Ok([
+                    sent[0]
+                        .as_ref()
+                        .map(|challenge| (challenge.sent, publisher.deadline().unwrap())),
+                    sent[1]
+                        .as_ref()
+                        .map(|challenge| (challenge.sent, reader.deadline().unwrap())),
+                ])
+            }
+            #[cfg(peer_tls)]
+            (ReceiptEndpoint::Live(publisher), ReceiptEndpoint::Live(reader)) => {
+                super::native::Link::idle_step(publisher, reader, now, silent)
+            }
+            #[cfg(peer_tls)]
+            _ => panic!("receipt endpoints must share one carrier"),
+        }
+    }
+
+    #[cfg(peer_tls)]
+    pub(crate) fn idle(&mut self, silent: bool) {
+        use std::time::{Duration, Instant};
+        assert!(matches!(self.reader, ReceiptEndpoint::Live(_)));
+        let original = (!silent).then(|| {
+            self.reader
+                .endpoint
+                .active
+                .as_ref()
+                .unwrap()
+                .receipts
+                .clone()
+        });
+        let deadlines = [
+            self.publisher.deadline().unwrap(),
+            self.reader.deadline().unwrap(),
+        ];
+        let mut discarded = [false; 2];
+        let start = Instant::now();
+        loop {
+            match self.idle_step(0, silent) {
+                Ok(events) => {
+                    for (side, event) in ["publisher", "receiver"].into_iter().zip(events) {
+                        if let Some((sent, deadline)) = event {
+                            assert_eq!(deadline, if silent { EXPIRY } else { sent + EXPIRY });
+                            eprintln!("idle583={side} {sent} {deadline}");
+                        }
+                    }
+                }
+                Err(Stop) => {
+                    assert!(silent, "healthy idle session expired");
+                    for (index, (side, endpoint)) in
+                        [("publisher", &self.publisher), ("receiver", &self.reader)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        if endpoint.off() && !discarded[index] {
+                            let ReceiptEndpoint::Live(link) = endpoint else {
+                                unreachable!()
+                            };
+                            eprintln!("idle583=discard {side} {}", link.discarded_at());
+                            discarded[index] = true;
+                        }
+                    }
+                }
+                Err(error) => panic!("unexpected idle failure: {error:?}"),
+            }
+            if start.elapsed() >= Duration::from_secs(16) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if silent {
+            assert_eq!(deadlines, [EXPIRY, EXPIRY]);
+            assert!(self.publisher.off() && self.reader.off());
+            assert!(self.publisher.endpoint.active.is_none());
+            assert!(self.reader.endpoint.active.is_none());
+        } else {
+            assert!(!self.publisher.off() && !self.reader.off());
+            assert!(self.publisher.deadline().unwrap() > deadlines[0]);
+            assert!(self.reader.deadline().unwrap() > deadlines[1]);
+            assert_eq!(
+                Some(&self.reader.endpoint.active.as_ref().unwrap().receipts),
+                original.as_ref()
+            );
+        }
+        let result = if silent { "expired" } else { "healthy" };
+        eprintln!("idle583={result} {}", start.elapsed().as_millis());
+    }
+
     #[cfg(peer_tls)]
     pub(crate) fn disconnect(&mut self) {
         let (ReceiptEndpoint::Live(publisher), ReceiptEndpoint::Live(reader)) =
@@ -439,6 +545,54 @@ fn unique_transfer_marker_binds_the_complete_original_body() {
     ] {
         assert!(!bound_body(invalid, &body));
     }
+}
+
+#[test]
+fn idle_heartbeats_keep_the_receipt_beyond_the_initial_deadline_without_input() {
+    let mut receipt = Receipt::new();
+    let original = receipt
+        .reader
+        .endpoint
+        .active
+        .as_ref()
+        .unwrap()
+        .receipts
+        .clone();
+    for now in [0, 4_999] {
+        assert_eq!(receipt.idle_step(now, false), Ok([None, None]));
+        assert_eq!(receipt.reader.deadline(), Some(EXPIRY));
+    }
+    for now in [5_000, 10_000, 15_000] {
+        assert_eq!(
+            receipt.idle_step(now, false),
+            Ok([Some((now, now + EXPIRY)), Some((now, now + EXPIRY))])
+        );
+    }
+    assert_eq!(receipt.idle_step(16_000, false), Ok([None, None]));
+    assert_eq!(receipt.reader.deadline(), Some(30_000));
+    assert_eq!(receipt.publisher.deadline(), Some(30_000));
+    assert_eq!(
+        receipt.reader.endpoint.active.as_ref().unwrap().receipts,
+        original
+    );
+}
+
+#[test]
+fn silent_idle_expires_and_discards_both_sessions_before_another_member_command() {
+    let mut receipt = Receipt::new();
+    for now in [5_000, 10_000] {
+        assert_eq!(
+            receipt.idle_step(now, true),
+            Ok([Some((now, EXPIRY)), Some((now, EXPIRY))])
+        );
+    }
+    assert_eq!(receipt.idle_step(EXPIRY - 1, true), Ok([None, None]));
+    assert!(receipt.reader.endpoint.active.is_some());
+    assert_eq!(receipt.idle_step(EXPIRY, true), Err(Stop));
+    assert!(receipt.reader.off() && receipt.publisher.off());
+    assert!(receipt.reader.endpoint.active.is_none());
+    assert!(receipt.publisher.endpoint.active.is_none());
+    assert!(receipt.article().is_none());
 }
 
 #[cfg(peer_tls)]

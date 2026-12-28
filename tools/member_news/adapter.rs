@@ -485,6 +485,18 @@ fn transfer_marker(value: &str) -> Result<&str> {
     Ok(value)
 }
 
+#[cfg(peer_tls)]
+fn idle_trial(name: &str, response: &str) -> Option<bool> {
+    if !response.starts_with("221 ") {
+        return None;
+    }
+    match name {
+        "invited-live-idle" => Some(false),
+        "invited-live-silent" => Some(true),
+        _ => None,
+    }
+}
+
 pub fn run() -> Result<()> {
     #[cfg(invited)]
     let mut args = [
@@ -507,7 +519,10 @@ pub fn run() -> Result<()> {
     }
     #[cfg(peer_tls)]
     let mut fixture = if let Some(suffix) = name.strip_prefix("invited-live") {
-        let mode = Mode::parse(&format!("invited{suffix}"))?;
+        let mode = match suffix {
+            "-idle" | "-silent" => Mode::Invited(Access::Visible),
+            _ => Mode::parse(&format!("invited{suffix}"))?,
+        };
         let marker = std::env::var("TRANSFER_MARKER")?;
         Fixture::start(&path, mode, token, Some(&marker))?
     } else {
@@ -537,6 +552,18 @@ pub fn run() -> Result<()> {
         };
         let reply = fixture.command(command)?;
         frame(&mut output, &reply.text)?;
+        #[cfg(peer_tls)]
+        if let Some(silent) = idle_trial(&name, &reply.text) {
+            let Source::Invited(receipt) = &mut fixture.source else {
+                return Err("live receipt required".into());
+            };
+            receipt.idle(silent);
+            // Private driver synchronization only. Never forwarded to the reader.
+            frame(
+                &mut output,
+                if silent { "expired\r\n" } else { "healthy\r\n" },
+            )?;
+        }
         if reply.close {
             break;
         }
