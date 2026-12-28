@@ -500,3 +500,50 @@ run the reader trial.
 python3 -B tools/member_news/verified_reader.py --target "$R" \
   --reader "$R/slrn-1.0.3/src/objs/slrn" --member-output
 ```
+
+## Member TLS handoff assessment
+
+The [#590](https://github.com/gonz0w/faction-bbs/issues/590) source review
+found a no-go for the existing connector. It cannot check current member and
+board authority during a delayed member TLS write. The reviewed tools are
+preserved at [revision `72d0920`](https://github.com/gonz0w/faction-bbs/tree/72d09205e591503253f4e9f12ffb8b65505228c1/tools/member_news).
+
+The [adapter](../tools/member_news/adapter.rs) checks the board session,
+member approval and receipt projection around writes to its private socket.
+The [reader driver](../tools/member_news/reader.py) buffers the complete frame
+before passing its own copy to the connector. The [connector](../tools/member_news/tunnel.py)
+accepts bytes without a member or receipt authority handle. It calls the
+server TLS `sendall`, reads the same length from the TLS client, then calls
+`sendall` on the reader socket. The [test driver](../tools/member_news/verified_reader.py)
+checks the adapter report after the interaction. A later session discard
+therefore cannot cancel a frame already held by the connector. Bytes already
+accepted by TLS or delivered to a recipient cannot be recalled.
+
+The adapter can continue servicing board heartbeats in its own process while
+the driver waits. A successful server write tells the driver that TLS accepted
+the response. Only the matching client read confirms receipt at that endpoint.
+Neither step proves that slrn displayed it. The connector's socket timeout
+bounds waiting but cannot enforce the [session deadline](decisions/0085-private-pull-evidence.md#loss-and-restore)
+or communicate a change in local approval.
+
+The preceding #587 live trial injected a stall in the adapter's private writer.
+Its silent case stopped after four response bytes reached the driver and
+forwarded no incomplete frame to member TLS. It did not observe a stalled
+member TLS write. For #590, offline calls to the unchanged connector used mock
+server, client and reader endpoints and an 18-byte synthetic frame. After
+simulated source withdrawal and clearing the original buffer, a copied frame
+still reached the mock reader when all 18 bytes were accepted. Mock acceptance
+of zero or four bytes followed by a timeout made no reader call. Both cases
+left `server_bytes` at zero. A short client read also prevented reader
+forwarding, and a mock reader timeout after a complete client read left the
+counter at zero. The counter records completed forwarding, so it cannot report
+how many bytes TLS accepted before an error.
+
+All 45 existing Python checks passed. The mock observations did not use a
+real TLS connection, revoke a board member or measure network backpressure.
+They created no sockets, profiles, processes or credentials. A live expiry
+trial was not run because the current connector has no authority interface to
+enforce the required check. A future design could place incremental TLS writes
+with the current member and receipt state, then stop pending writes when that
+authority is lost. Such a design needs its own review and tests. The current
+fixture does not establish a production member service or NetBSD operation.

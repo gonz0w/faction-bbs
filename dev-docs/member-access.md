@@ -118,3 +118,6 @@ The [member input trial](verified-member-news.md#heartbeats-during-member-input)
 then serviced the paired sessions while waiting for a complete command.
 The [member output trial](verified-member-news.md#heartbeats-during-stalled-member-output)
 then exercised bounded writes and withheld an incomplete response after timeout.
+The [member TLS handoff assessment](verified-member-news.md#member-tls-handoff-assessment)
+found that the existing connector cannot check current authority during a
+delayed TLS write.
