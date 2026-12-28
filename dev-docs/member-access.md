@@ -114,3 +114,5 @@ then displayed an article delivered between synthetic boards over mutual TLS.
 The [idle reader trial](verified-member-news.md#heartbeats-while-the-reader-waits)
 kept the receipt during healthy heartbeats and withheld its body after a
 silent timeout in a bounded fixture.
+The [member input trial](verified-member-news.md#heartbeats-during-member-input)
+then serviced the paired sessions while waiting for a complete command.
