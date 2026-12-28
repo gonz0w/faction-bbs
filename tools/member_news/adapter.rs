@@ -497,6 +497,109 @@ fn idle_trial(name: &str, response: &str) -> Option<bool> {
     }
 }
 
+#[cfg(peer_tls)]
+fn member_command(
+    input: &mut impl Read,
+    mut service: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Option<Vec<u8>>> {
+    let mut raw = Vec::with_capacity(513);
+    loop {
+        service(&raw)?;
+        let mut byte = [0];
+        match input.read(&mut byte) {
+            Ok(0) => return Ok((!raw.is_empty()).then_some(raw)),
+            Ok(1) => raw.push(byte[0]),
+            Ok(_) => unreachable!("one-byte input buffer"),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        service(&raw)?;
+        if byte[0] == b'\n' || raw.len() == 513 {
+            return Ok(Some(raw));
+        }
+    }
+}
+
+#[cfg(peer_tls)]
+fn member_trial(name: &str) -> Option<bool> {
+    match name {
+        "invited-live-early" | "invited-live-wait" => Some(false),
+        "invited-live-split" => Some(true),
+        _ => None,
+    }
+}
+
+#[cfg(peer_tls)]
+fn run_member(mut fixture: Fixture, silent: bool) -> Result<()> {
+    use std::{
+        os::{fd::AsFd, unix::net::UnixStream},
+        time::{Duration, Instant},
+    };
+    let mut input = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    input.set_read_timeout(Some(Duration::from_millis(20)))?;
+    let mut output = io::stdout().lock();
+    let start = Instant::now();
+    let mut discarded = [false; 2];
+    let mut header = false;
+    let mut partial = false;
+    let mut notified = false;
+    let Source::Invited(receipt) = &mut fixture.source else {
+        return Err("live receipt required".into());
+    };
+    assert!(!receipt.service(0, silent, &mut discarded));
+    frame(&mut output, "201 Faction570 read-only fixture\r\n")?;
+    loop {
+        let raw = member_command(&mut input, |pending| {
+            if start.elapsed() >= Duration::from_secs(40) {
+                return Err("member trial time bound exceeded".into());
+            }
+            let Source::Invited(receipt) = &mut fixture.source else {
+                return Err("live receipt required".into());
+            };
+            let stopped = receipt.service(0, silent, &mut discarded);
+            if silent && header && pending == b"ART" && !partial {
+                if stopped {
+                    return Err("partial command arrived after expiry".into());
+                }
+                partial = true;
+                // Private control frames are consumed by the driver.
+                frame(&mut output, "partial\r\n")?;
+            }
+            if stopped && partial && !notified {
+                notified = true;
+                frame(&mut output, "discarded\r\n")?;
+            }
+            Ok(())
+        })?;
+        let Some(mut raw) = raw else { break };
+        if !raw.ends_with(b"\r\n") || raw.len() > 512 {
+            frame(&mut output, "500 invalid command\r\n")?;
+            break;
+        }
+        raw.truncate(raw.len() - 2);
+        let Ok(command) = std::str::from_utf8(&raw) else {
+            frame(&mut output, "500 invalid command\r\n")?;
+            break;
+        };
+        let reply = fixture.command(command)?;
+        header |= reply.text.starts_with("221 ");
+        frame(&mut output, &reply.text)?;
+        if reply.close {
+            break;
+        }
+    }
+    fixture.finish()
+}
+
 pub fn run() -> Result<()> {
     #[cfg(invited)]
     let mut args = [
@@ -520,7 +623,7 @@ pub fn run() -> Result<()> {
     #[cfg(peer_tls)]
     let mut fixture = if let Some(suffix) = name.strip_prefix("invited-live") {
         let mode = match suffix {
-            "-idle" | "-silent" => Mode::Invited(Access::Visible),
+            "-idle" | "-silent" | "-early" | "-wait" | "-split" => Mode::Invited(Access::Visible),
             _ => Mode::parse(&format!("invited{suffix}"))?,
         };
         let marker = std::env::var("TRANSFER_MARKER")?;
@@ -530,6 +633,10 @@ pub fn run() -> Result<()> {
     };
     #[cfg(not(peer_tls))]
     let mut fixture = Fixture::new(&path, Mode::parse(&name)?, token)?;
+    #[cfg(peer_tls)]
+    if let Some(silent) = member_trial(&name) {
+        return run_member(fixture, silent);
+    }
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     frame(&mut output, "201 Faction570 read-only fixture\r\n")?;

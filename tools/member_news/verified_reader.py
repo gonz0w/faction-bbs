@@ -1,5 +1,6 @@
 """#573. One isolated slrn connection per case. Requires private loopback approval."""
 import argparse
+from contextlib import ExitStack
 import errno
 import fcntl
 import os
@@ -14,7 +15,7 @@ import tempfile
 import termios
 
 from news_tls import certificate_set
-from reader import IDLE_MODES, interact, require, stop
+from reader import IDLE_MODES, INPUT_MODES, SPLIT, WAIT, interact, require, stop
 
 
 def check_denial(peer, case, error):
@@ -31,10 +32,14 @@ def check_idle(mode, rows):
     last = rows[-1].split() if rows else []
     require(len(last) == 2 and last[0] == outcome and last[1].isdigit()
             and 16000 <= int(last[1]) < 21000, 'missing bounded idle outcome')
+    check_schedule(silent, rows[:-1])
+
+
+def check_schedule(silent, rows):
     sent = {b'publisher': 0, b'receiver': 0}
     count = dict.fromkeys(sent, 0)
     discarded = set()
-    for row in rows[:-1]:
+    for row in rows:
         fields = row.split()
         if fields[:1] == [b'discard']:
             require(silent and len(fields) == 3 and fields[1] in sent
@@ -58,6 +63,8 @@ def check_report(mode, report):
     rows = [line.removeprefix(b'idle583=') for line in report.splitlines() if line.startswith(b'idle583=')]
     if mode in IDLE_MODES:
         check_idle(mode, rows)
+    elif mode in (WAIT, SPLIT):
+        check_schedule(mode == SPLIT, rows)
     else:
         require(not rows, 'unexpected idle events')
     events = [line for line in report.splitlines() if line.startswith(b'peer581=')]
@@ -85,13 +92,28 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
     if harness:
         child_env.update(MEMBER_NEWS_ROOT=str(board), MEMBER_NEWS_MODE=selected)
         command = [adapter, '--exact', 'serve', '--ignored', '--quiet', '--nocapture']
-    with subprocess.Popen(command,
-            cwd=root, env=child_env, stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+    with ExitStack() as stack:
+        source = subprocess.PIPE
+        commands = None
+        if mode in INPUT_MODES:
+            source, writer = socket.socketpair()
+            stack.enter_context(source)
+            stack.enter_context(writer)
+            commands = stack.enter_context(writer.makefile('wb'))
+        proc = stack.enter_context(subprocess.Popen(
+            command, cwd=root, env=child_env, stdin=source,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        if commands is not None:
+            source.close()
         try:
-            author = interact(master, secure, proc, mode, token, trace, discover, harness, marker)
+            author = interact(master, secure, proc, mode, token, trace, discover, harness,
+                              marker, commands)
         finally:
-            proc.stdin.close()
+            if commands is None:
+                proc.stdin.close()
+            else:
+                commands.close()
+                writer.close()
             try:
                 proc.wait(timeout=5)
             finally:
@@ -99,7 +121,7 @@ def run_adapter(root, env, adapter, board, master, secure, mode, token, trace, d
         report = proc.stderr.read()
         require(proc.returncode == 0, 'adapter failed')
         check_report(mode, report)
-        if mode in IDLE_MODES:
+        if mode in IDLE_MODES + INPUT_MODES:
             for row in report.splitlines():
                 if row.startswith(b'idle583='):
                     print(row.decode('ascii'))
@@ -179,6 +201,8 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
 
 
 def cases(issue):
+    if issue == '585':
+        return cases('583') + [(mode, True) for mode in INPUT_MODES]
     if issue == '583':
         return cases('581') + [(mode, True) for mode in IDLE_MODES]
     modes = ('wrong-name', 'untrusted', 'approved', 'pending', 'revoked',
@@ -204,9 +228,11 @@ def main():
     trial.add_argument('--invited', action='store_true', help='include offline receipt projections')
     trial.add_argument('--discover', action='store_true', help='start with no subscription file')
     trial.add_argument('--idle', action='store_true', help='include the #583 post-header idle cases')
+    trial.add_argument('--member-input', action='store_true', help='include the #585 timed input cases')
     args = parser.parse_args()
-    args.peer_tls = args.peer_tls or args.idle
-    issue = '583' if args.idle else '581' if args.peer_tls else '579' if args.invited else '575' if args.discover else '573'
+    args.peer_tls = args.peer_tls or args.idle or args.member_input
+    issue = ('585' if args.member_input else '583' if args.idle else '581' if args.peer_tls
+             else '579' if args.invited else '575' if args.discover else '573')
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)

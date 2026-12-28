@@ -456,3 +456,123 @@ fn idle_only_after_successful_live_header() {
     assert_eq!(idle_trial("invited-live", "221 header\r\n"), None);
     assert_eq!(idle_trial("invited-live-idle", "220 article\r\n"), None);
 }
+
+#[cfg(peer_tls)]
+struct ScriptInput {
+    now: std::rc::Rc<std::cell::Cell<u64>>,
+    events: std::collections::VecDeque<(u64, Option<u8>)>,
+}
+#[cfg(peer_tls)]
+impl Read for ScriptInput {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        match self.events.pop_front() {
+            Some((now, value)) => {
+                self.now.set(now);
+                if let Some(value) = value {
+                    bytes[0] = value;
+                    Ok(1)
+                } else {
+                    Err(io::ErrorKind::TimedOut.into())
+                }
+            }
+            None => Ok(0),
+        }
+    }
+}
+#[cfg(peer_tls)]
+fn script(events: impl IntoIterator<Item = (u64, Option<u8>)>) -> ScriptInput {
+    ScriptInput {
+        now: std::rc::Rc::new(std::cell::Cell::new(0)),
+        events: events.into_iter().collect(),
+    }
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn timed_input_accepts_early_command_and_evaluates_every_byte() {
+    let mut input = script(b"ARTICLE 1\r\n".iter().map(|&byte| (0, Some(byte))));
+    let mut checks = 0;
+    let command = member_command(&mut input, |_| {
+        checks += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(command.as_deref(), Some(b"ARTICLE 1\r\n".as_slice()));
+    assert!(checks >= 11);
+    assert_eq!(input.now.get(), 0);
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn timed_input_keeps_healthy_session_across_incomplete_command() {
+    let mut receipt = crate::model::Receipt::new();
+    let events = b"ART"
+        .iter()
+        .map(|&b| (0, Some(b)))
+        .chain([5000, 10000, 15000].map(|now| (now, None)))
+        .chain(b"ICLE 1\r\n".iter().map(|&b| (16000, Some(b))));
+    let mut input = script(events);
+    let now = input.now.clone();
+    let mut discarded = [false; 2];
+    let command = member_command(&mut input, |_| {
+        assert!(!receipt.service(now.get(), false, &mut discarded));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(command.as_deref(), Some(b"ARTICLE 1\r\n".as_slice()));
+    assert_eq!(discarded, [false; 2]);
+    assert!(receipt.article_at(now.get()).is_some());
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn timed_input_discards_before_split_command_remainder_arrives() {
+    let mut receipt = crate::model::Receipt::new();
+    let events = b"ART"
+        .iter()
+        .map(|&b| (0, Some(b)))
+        .chain([5000, 10000, 14999, 15000].map(|now| (now, None)))
+        .chain(b"ICLE 1\r\n".iter().map(|&b| (16000, Some(b))));
+    let mut input = script(events);
+    let now = input.now.clone();
+    let mut discarded = [false; 2];
+    let mut before_remainder = false;
+    let command = member_command(&mut input, |pending| {
+        let stopped = receipt.service(now.get(), true, &mut discarded);
+        if now.get() == 15000 {
+            assert_eq!(pending, b"ART");
+            assert!(stopped);
+            assert_eq!(discarded, [true; 2]);
+            assert!(receipt.article_at(now.get()).is_none());
+            before_remainder = true;
+        }
+        if now.get() >= 16000 {
+            assert!(before_remainder);
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(command.as_deref(), Some(b"ARTICLE 1\r\n".as_slice()));
+    assert!(before_remainder);
+}
+
+#[cfg(peer_tls)]
+#[test]
+fn timed_input_bounds_command_and_finishes_clean_or_partial_eof() {
+    let mut empty = script([]);
+    assert!(member_command(&mut empty, |_| Ok(())).unwrap().is_none());
+    let mut partial = script(b"ART".iter().map(|&b| (0, Some(b))));
+    assert_eq!(
+        member_command(&mut partial, |_| Ok(())).unwrap().unwrap(),
+        b"ART"
+    );
+    let mut oversized = script((0..600).map(|_| (0, Some(b'A'))));
+    assert_eq!(
+        member_command(&mut oversized, |_| Ok(()))
+            .unwrap()
+            .unwrap()
+            .len(),
+        513
+    );
+    assert_eq!(oversized.events.len(), 87);
+}

@@ -152,8 +152,19 @@ impl Receipt {
         self.project()
     }
 
+    #[cfg(peer_tls)]
+    pub(crate) fn article_at(&mut self, now: u64) -> Option<Article> {
+        let site = &mut self.reader.endpoint.site;
+        site.board.posts(&site.author, 1, 0).ok()?;
+        self.project_at(now)
+    }
+
     fn project(&mut self) -> Option<Article> {
-        self.reader.check(0).ok()?;
+        self.project_at(0)
+    }
+
+    fn project_at(&mut self, now: u64) -> Option<Article> {
+        self.reader.check(now).ok()?;
         // The mapping comes from the verified carrier's configured peer.
         if PEERS[1 - self.reader.endpoint.side] != PEERS[A] {
             return None;
@@ -235,6 +246,41 @@ impl Receipt {
     }
 
     #[cfg(peer_tls)]
+    pub(crate) fn service(&mut self, now: u64, silent: bool, discarded: &mut [bool; 2]) -> bool {
+        match self.idle_step(now, silent) {
+            Ok(events) => {
+                for (side, event) in ["publisher", "receiver"].into_iter().zip(events) {
+                    if let Some((sent, deadline)) = event {
+                        assert_eq!(deadline, if silent { EXPIRY } else { sent + EXPIRY });
+                        eprintln!("idle583={side} {sent} {deadline}");
+                    }
+                }
+            }
+            Err(Stop) => {
+                assert!(silent, "healthy member session expired");
+                for (index, (side, endpoint)) in
+                    [("publisher", &self.publisher), ("receiver", &self.reader)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    if endpoint.off() && !discarded[index] {
+                        let observed = match endpoint {
+                            ReceiptEndpoint::Live(link) => link.discarded_at(),
+                            ReceiptEndpoint::Offline(_) => u128::from(now),
+                        };
+                        assert!(observed >= u128::from(EXPIRY));
+                        assert!(endpoint.endpoint.active.is_none());
+                        eprintln!("idle583=discard {side} {observed}");
+                        discarded[index] = true;
+                    }
+                }
+            }
+            Err(error) => panic!("unexpected member session failure: {error:?}"),
+        }
+        discarded.iter().all(|value| *value)
+    }
+
+    #[cfg(peer_tls)]
     pub(crate) fn idle(&mut self, silent: bool) {
         use std::time::{Duration, Instant};
         assert!(matches!(self.reader, ReceiptEndpoint::Live(_)));
@@ -254,33 +300,7 @@ impl Receipt {
         let mut discarded = [false; 2];
         let start = Instant::now();
         loop {
-            match self.idle_step(0, silent) {
-                Ok(events) => {
-                    for (side, event) in ["publisher", "receiver"].into_iter().zip(events) {
-                        if let Some((sent, deadline)) = event {
-                            assert_eq!(deadline, if silent { EXPIRY } else { sent + EXPIRY });
-                            eprintln!("idle583={side} {sent} {deadline}");
-                        }
-                    }
-                }
-                Err(Stop) => {
-                    assert!(silent, "healthy idle session expired");
-                    for (index, (side, endpoint)) in
-                        [("publisher", &self.publisher), ("receiver", &self.reader)]
-                            .into_iter()
-                            .enumerate()
-                    {
-                        if endpoint.off() && !discarded[index] {
-                            let ReceiptEndpoint::Live(link) = endpoint else {
-                                unreachable!()
-                            };
-                            eprintln!("idle583=discard {side} {}", link.discarded_at());
-                            discarded[index] = true;
-                        }
-                    }
-                }
-                Err(error) => panic!("unexpected idle failure: {error:?}"),
-            }
+            self.service(0, silent, &mut discarded);
             if start.elapsed() >= Duration::from_secs(16) {
                 break;
             }

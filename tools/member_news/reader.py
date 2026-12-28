@@ -57,6 +57,10 @@ def observe_discovery(line, data, listed):
     return listed
 
 
+EARLY = 'invited-live-early'
+WAIT = 'invited-live-wait'
+SPLIT = 'invited-live-split'
+INPUT_MODES = (EARLY, WAIT, SPLIT)
 IDLE_MODES = ('invited-live-idle', 'invited-live-silent')
 ORIGIN = b'anonymous@blackout.invalid'
 NOTICE = (b'Either operator can read this. Blackout may misstate authorship or consent.',
@@ -97,6 +101,8 @@ def validate_invited(mode, screen, trace, author):
 
 
 def validate(mode, screen, trace, author, marker=None):
+    if mode in INPUT_MODES:
+        mode = IDLE_MODES[1 if mode == SPLIT else 0]
     if mode in IDLE_MODES:
         require(('HEAD', 221) in trace and ('ARTICLE', 502 if mode == IDLE_MODES[1] else 220)
                 in trace[trace.index(('HEAD', 221))+1:], 'missing article after idle')
@@ -176,7 +182,25 @@ def response(proc, timeout=5, harness=False):
     return data
 
 
-def interact(master, peer, proc, mode, token, trace, discover=False, harness=False, marker=None):
+def split_article(out, proc, command):
+    # The complete slrn command already crossed member TLS. Fragment only the
+    # private adapter input, and consume both private acknowledgments here.
+    require(command.startswith(b'ARTICLE '), 'expected an ordinary article request')
+    started = time.monotonic()
+    out.write(command[:3])
+    out.flush()
+    require(response(proc, timeout=2) == b'partial\r\n', 'prefix not observed')
+    require(response(proc, timeout=18) == b'discarded\r\n', 'missing session discard')
+    held = time.monotonic() - started
+    out.write(command[3:])
+    out.flush()
+    return held
+
+
+def interact(master, peer, proc, mode, token, trace, discover=False, harness=False,
+             marker=None, commands=None):
+    out = proc.stdin if commands is None else commands
+    header_time = None
     listed = False
     screen = bytearray()
     author = b''
@@ -193,7 +217,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
         return b''
     require(greeting.startswith(b'201 '), 'expected read-only greeting')
     peer.sendall(greeting)
-    end = time.monotonic() + (36 if mode in IDLE_MODES else 15)
+    end = time.monotonic() + (36 if mode in IDLE_MODES + INPUT_MODES else 15)
     step = 0
     while time.monotonic() < end:
         ready = select.select([peer, master], [], [], 0.2)[0]
@@ -207,9 +231,22 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 buf = bytearray(rest)
                 require(line.endswith(b'\r') and len(line) < 512 and len(trace) < 48, 'command limit')
                 cmd = describe(bytes(line))
-                proc.stdin.write(line + b'\n')
-                proc.stdin.flush()
+                if mode == SPLIT and cmd == 'ARTICLE':
+                    require(trace[-1:] == [('HEAD', 221)], 'split without header')
+                    held = split_article(out, proc, line + b'\n')
+                    print(mode, 'prefix held milliseconds', int(held * 1000), flush=True)
+                else:
+                    out.write(line + b'\n')
+                    out.flush()
                 data = response(proc)
+                if mode in INPUT_MODES and cmd == 'ARTICLE':
+                    require(header_time is not None, 'missing header time')
+                    elapsed = time.monotonic() - header_time
+                    if mode == EARLY:
+                        require(elapsed < 5, 'early read blocked')
+                    if mode == WAIT:
+                        require(elapsed > 15, 'healthy read too soon')
+                    print(mode, 'header to article response ms', int(elapsed * 1000), flush=True)
                 code = int(data[:3])
                 if discover:
                     request = discovery_command(bytes(line))
@@ -233,6 +270,8 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 check_private(data)
                 require(token.encode() not in data, 'unexpected server disclosure')
                 peer.sendall(data)
+                if mode in INPUT_MODES and (cmd, code) == ('HEAD', 221):
+                    header_time = time.monotonic()
                 if code in (481, 502, 411):
                     validate(mode, screen, trace, author, marker)
                     return author
@@ -252,6 +291,10 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 os.write(master, b'\r')
                 step = 1
             elif step == 1 and subject in screen:
+                if mode == WAIT:
+                    require(not buf and trace[-1:] == [('HEAD', 221)], 'unexpected pre-wait input')
+                    require(not select.select([peer, proc.stdout], [], [], 16)[0],
+                            'unexpected command or unsolicited response while waiting')
                 if mode in IDLE_MODES:
                     require(not buf and trace[-1] == ('HEAD', 221), 'unexpected pre-idle command')
                     started = time.monotonic()
