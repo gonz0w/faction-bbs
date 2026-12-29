@@ -10,6 +10,8 @@ struct Pending<'a> {
     receipt: &'a mut Receipt,
     member: &'a Member,
     alias: String,
+    generation: Generation,
+    source_id: String,
 }
 
 fn current(r: &mut Receipt, member: &Member, now: u64) -> Option<Article> {
@@ -33,6 +35,8 @@ fn display<'a>(
     Some((
         article,
         Pending {
+            generation: receipt.generation.clone(),
+            source_id: receipt.id.clone(),
             receipt,
             member,
             alias,
@@ -41,8 +45,8 @@ fn display<'a>(
 }
 
 impl<'a> Pending<'a> {
-    // Consume the mapping on success or refusal. The receipt already pins
-    // generation and source ID and checks the visible wire on every projection.
+    // Consume on success or refusal. A current projection may have replaced
+    // the displayed receipt while the same member stayed logged in.
     fn resolve(
         self,
         member: &Member,
@@ -53,6 +57,8 @@ impl<'a> Pending<'a> {
         if !std::ptr::eq(member, self.member)
             || group != GROUP
             || references != [self.alias.as_str()]
+            || self.generation != self.receipt.generation
+            || self.source_id != self.receipt.id
         {
             return None;
         }
