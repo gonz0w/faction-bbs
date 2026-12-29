@@ -793,3 +793,45 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 The driver verifies the rejection and teardown of its temporary identities,
 profiles, boards, children and listeners. Retain sanitized evidence and dispose
 of the marked build target according to the issue's storage decision.
+
+## Binding an offline followup to a receipt
+
+[#603](https://github.com/gonz0w/faction-bbs/issues/603) tests one outstanding
+display in an [offline fixture](../tools/member_news/binding.rs). It reproduces
+the earlier collision between different sources. For a visible receipt and an
+approved member, the fixture creates a fresh random Message-ID and keeps its
+association with the original receipt generation and source in memory. The
+projected article contains the new reference, while the source identity stays
+private. The mapping borrows that receipt and the exact authenticated member
+session. Resolution consumes the mapping on either acceptance or refusal.
+
+The fixture rechecks member access, receipt visibility and the session deadline
+when it resolves a single reference for the expected group. Tests refuse an
+ambiguous or different reference, another group or member, a new login, expired
+or stopped sessions, revoked access, and an observed withdrawal. The withdrawal
+case explicitly hides the receiving receipt after withdrawing at the publisher.
+The test does not establish how a live receiver learns of withdrawal.
+
+An earlier candidate kept only a reference to the receipt slot. A test renewed
+the invitation on the same boards while the member stayed logged in and placed
+a different source in that slot. The old draft then resolved to the new source.
+The corrected fixture also checks the original generation and source identity.
+It rejects the old draft in that test. Local posts and the read cursor remain
+unchanged, and the tests check pending grants and export counts around the
+experiment. The original publisher's export already existed to create the
+synthetic receipt.
+
+This result covers the offline model and one outstanding display. An ordinary
+reader still needs a consistent Message-ID across discovery, header and article
+requests, together with a safe lifecycle for multiple displays and reconnects.
+The fixture accepts no post and creates no sharing consent. Separate consent
+for the exact reply and destination remains necessary before sharing.
+
+### Repeat the offline binding checks
+
+Follow the [offline build steps](#invited-receipt-projection) with
+`issue603-OWNED` and marker `603`. Add `--binding` to the
+`build_invited.py` command. Run the staged test binary and Python tests as
+shown. The fixture uses synthetic local boards and does not require a reader
+or private loopback. Dispose of the marked target according to the issue's
+storage decision.
