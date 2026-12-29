@@ -22,3 +22,18 @@ class BindingTests(unittest.TestCase):
             self.assertIn('mod binding;', (src / 'invited.rs').read_text())
             self.assertTrue((src / 'binding.rs').is_file())
             self.assertFalse((src / 'followup.rs').exists())
+
+    def test_bound_reader_requires_its_own_live_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            marker = root / 'OWNED'
+            for issue in (601, 603):
+                marker.write_text(f'{issue}\n')
+                with self.assertRaises(AssertionError):
+                    stage(root, live=True, bound_reader=True)
+            marker.write_text('605\n')
+            with self.assertRaises(AssertionError):
+                stage(root, bound_reader=True)
+            src = stage(root, live=True, bound_reader=True)
+            for name in ('binding', 'followup', 'reader_tls'):
+                self.assertTrue((src / f'{name}.rs').is_file())

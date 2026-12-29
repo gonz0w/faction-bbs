@@ -6,12 +6,25 @@ import time
 
 from reader import NOTICE, require
 
+REFERENCE = b'<receipt577@member.faction.invalid>'
+
+
+def stale_reference(root, reference):
+    require(re.fullmatch(rb'<[0-9a-f]{32}@member\.faction\.invalid>', reference),
+            'invalid stale reference')
+    (root / 'stale605').write_bytes(reference + b'\n')
+
 
 def prepare(root):
     # Never run an editor chosen by a host profile or use the operator's identity.
     (root / 'edit601').write_text(
         'set -eu\ncp "$1" draft601\n'
-        "sed '/^$/q' draft601 > \"$1\"\n"
+        'if test -f stale605; then\n'
+        '  IFS= read -r stale < stale605\n'
+        '  sed "s/^References: .*/References: $stale/" draft601 | sed \'/^$/q\' > "$1"\n'
+        'else\n'
+        "  sed '/^$/q' draft601 > \"$1\"\n"
+        'fi\n'
         "printf 'Synthetic601Reply\\n' >> \"$1\"\n")
     with (root / 'config').open('a') as config:
         config.write('set username "member570"\nset hostname "member.invalid"\n'
@@ -20,14 +33,23 @@ def prepare(root):
                      'set post_editor_command "/bin/sh ./edit601 %s"\n')
 
 
-def check_draft(draft, marker):
+def check_draft(draft, marker, reference=REFERENCE):
     headers, body = draft.split(b'\n\n', 1)
     for line in (b'Newsgroups: faction.local.r1', b'Subject: Re: Invited577Subject',
-                 b'References: <receipt577@member.faction.invalid>'):
+                 b'References: ' + reference):
         require(headers.splitlines().count(line) == 1, 'wrong draft headers')
     for item in (*NOTICE, marker, b'First577Line'):
         require(any(line.startswith(b'>') and item in line for line in body.splitlines()),
                 'missing automatic quote')
+
+
+def check_submission(data, marker, reference):
+    headers = data.split(b'\r\n\r\n', 1)[0].split(b'\r\n')
+    for name, value in ((b'Newsgroups:', b'faction.local.r1'), (b'References:', reference)):
+        require([line for line in headers if line.lower().startswith(name.lower())] ==
+                [name + b' ' + value], 'wrong submitted headers')
+    require(data.endswith(b'\r\n\r\nSynthetic601Reply\r\n.\r\n') and marker not in data,
+            'unexpected draft contents')
 
 
 def check_events(events):
@@ -39,7 +61,8 @@ def check_events(events):
             'expected empty probe, discovery, one article and one rejected followup')
 
 
-def submit(root, master, peer, tls, marker, trace, receive):
+def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
+           submitted_reference=None):
     # Only fixed keystrokes in response to the staged reader's known prompts.
     os.write(master, b'f')
     end = time.monotonic() + 12
@@ -57,7 +80,7 @@ def submit(root, master, peer, tls, marker, trace, receive):
             if not edited and b'Post the message?' in screen:
                 draft = root / 'draft601'
                 require(draft.stat().st_size <= 8192, 'oversize editor draft')
-                check_draft(draft.read_bytes(), marker)
+                check_draft(draft.read_bytes(), marker, reference)
                 os.write(master, b'y')
                 edited = True
         if peer in ready:
@@ -80,8 +103,7 @@ def submit(root, master, peer, tls, marker, trace, receive):
             data.extend(line)
             if line == b'.\r\n':
                 break
-        require(data.endswith(b'\r\n\r\nSynthetic601Reply\r\n.\r\n') and marker not in data,
-                'unexpected draft contents')
+        check_submission(data, marker, reference if submitted_reference is None else submitted_reference)
         tls.sendall(data)
         denial = receive(tls)
         require(denial.startswith(b'441 '), 'expected rejection')
