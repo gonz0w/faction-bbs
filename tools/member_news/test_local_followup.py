@@ -80,3 +80,10 @@ class LocalFollowupTests(unittest.TestCase):
                 reader_tls.main()
                 self.assertEqual([call.args[-2] for call in run.call_args_list], ['current', 'stale', 'revoked'])
                 self.assertTrue(all(call.kwargs == {'local': True} for call in run.call_args_list))
+
+    def test_reader_confirmation_requires_completed_post(self):
+        from followup import posting_complete
+        for screen in (b'Posting ...', b'240 saved locally only', b'Article rejected: 441'):
+            self.assertFalse(posting_complete(screen))
+        self.assertTrue(posting_complete(b'\x1b[40;1HPosting...done.\x1b[K'))
+        self.assertTrue(posting_complete(b'Posting...\x1b[1mdone.\x1b[0m'))

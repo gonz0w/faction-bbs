@@ -119,25 +119,32 @@ def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
         check_submission(data, marker, reference if submitted_reference is None else submitted_reference)
         tls.sendall(data)
         forward_result(peer, tls, trace, receive, accepted)
-    if accepted:
-        require(not select.select([peer], [], [], 0.3)[0], 'unexpected request after local acceptance')
-        print('Forwarded verified local acceptance to slrn', flush=True)
-        return
-    # slrn refreshes the rejection then waits before offering a retry.
+    # slrn refreshes the status line before returning or offering a retry.
     screen.clear()
     end = time.monotonic() + 6
     while time.monotonic() < end:
         ready = select.select([master, peer], [], [], 0.1)[0]
-        require(peer not in ready, 'unexpected reader request after rejection')
+        require(peer not in ready, 'unexpected reader request after submission')
         if master in ready:
             screen.extend(os.read(master, 8192))
-            require(len(screen) <= 65536, 'rejection output limit')
-            if cancellation_ready(screen):
+            require(len(screen) <= 65536, 'posting output limit')
+            if accepted and posting_complete(screen):
+                require(not select.select([peer], [], [], 0.3)[0], 'unexpected request after local acceptance')
+                print('Observed slrn posting confirmation', flush=True)
+                return
+            if not accepted and cancellation_ready(screen):
                 os.write(master, b'c')
                 require(not select.select([peer], [], [], 0.3)[0], 'unexpected repost')
                 print('Observed rejection and selected Cancel', flush=True)
                 return
+    if accepted:
+        raise AssertionError('missing slrn posting confirmation')
     raise AssertionError('missing rejection or retry menu')
+
+
+def posting_complete(screen):
+    plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', screen.replace(b'\x1b(B', b''))
+    return b'Posting...done.' in plain
 
 
 def cancellation_ready(screen):
