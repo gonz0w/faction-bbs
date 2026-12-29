@@ -9,7 +9,8 @@ from reader import require
 
 
 def stage(root, live=False, idle=False, member_input=False, member_output=False, member_tls=False,
-          reader_tls=False, followup=False):
+          reader_tls=False, followup=False, binding=False):
+    require(not (binding and live), "receipt binding is offline only")
     require(not followup or (live and not reader_tls), "dedicated followup target required")
     reader_tls = reader_tls or followup
     require(not reader_tls or (live and not member_tls), "separate reader TLS trial required")
@@ -17,7 +18,7 @@ def stage(root, live=False, idle=False, member_input=False, member_output=False,
     require(not member_tls or (live and not (idle or member_input or member_output)),
             "member TLS requires a dedicated native trial")
     require(not (idle or member_input or member_output) or live, "idle requires the native carrier")
-    issue = next(n for flag, n in ((followup, 601), (reader_tls, 599), (member_tls, 593),
+    issue = next(n for flag, n in ((binding, 603), (followup, 601), (reader_tls, 599), (member_tls, 593),
                  (member_output, 587), (member_input, 585), (idle, 583), (live, 581),
                  (True, 579)) if flag)
     marker = f'{issue}\n'.encode()
@@ -33,6 +34,10 @@ def stage(root, live=False, idle=False, member_input=False, member_output=False,
         shutil.copyfile(path, src / path.name)
     for name in ('adapter.rs', 'tests.rs', 'invited.rs'):
         shutil.copyfile(here / name, src / name)
+    if binding:
+        shutil.copyfile(here / 'binding.rs', src / 'binding.rs')
+        with (src / 'invited.rs').open('a') as out:
+            out.write('\n#[path = "binding.rs"]\nmod binding;\n')
     if member_tls:
         shutil.copyfile(here / 'member_tls.rs', src / 'member_tls.rs')
         with (src / 'tests.rs').open('a') as out:
@@ -83,11 +88,13 @@ def main():
     parser.add_argument('--member-tls', action='store_true', help='build the #593 native member TLS trial')
     parser.add_argument('--reader-tls', action='store_true', help='build the #599 ordinary reader trial')
     parser.add_argument('--followup', action='store_true', help='build the #601 rejecting reply trial')
+    parser.add_argument('--binding', action='store_true', help='build the #603 offline reference tests')
     args = parser.parse_args()
     live = args.followup or args.reader_tls or args.member_tls or args.peer_tls or args.idle or args.member_input or args.member_output
     os.umask(0o077)
     root = args.target.absolute()
-    src = stage(root, live, args.idle, args.member_input, args.member_output, args.member_tls, args.reader_tls, args.followup)
+    src = stage(root, live, args.idle, args.member_input, args.member_output, args.member_tls, args.reader_tls,
+                args.followup, args.binding)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]
