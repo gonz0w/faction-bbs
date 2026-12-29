@@ -135,5 +135,5 @@ for different source identities, so that reference alone cannot safely select a
 source after loss or reinvitation.
 The [offline binding test](verified-member-news.md#binding-an-offline-followup-to-a-receipt)
 uses a fresh reference and checks the member session and original receipt again
-at resolution. Its scope is one outstanding display. An ordinary reader and the
-separate sharing-consent flow still need integration evidence.
+at resolution. The [slrn trial](verified-member-news.md#one-bound-followup-with-slrn)
+exercised one display per session. Sharing still needs separate consent for the exact reply and destination.
