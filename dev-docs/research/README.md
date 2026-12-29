@@ -114,3 +114,4 @@ the maintained shared service, with new complete 250-member VM measurements.
 
 - [0066: Fresh mail notifications proposal](0066-fresh-mail-notifications-proposal.md) — proposed visit-local checks and safe presentation; no lease, background vault, or automatic cursor policy adopted.
 - [0067: Paired news recovery](0067-paired-news-recovery.md) — why automatic resume remains disabled after uncertain delivery.
+- [0068: Invited article deltas](0068-invited-deltas.md) — compare Freenet summaries with ordered delivery during one live invitation.
