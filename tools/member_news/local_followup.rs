@@ -259,7 +259,10 @@ pub(super) fn author_exchange(
     until: Instant,
 ) -> Result<()> {
     let case = std::env::var("CONSENT_CASE")?;
-    if !matches!(case.as_str(), "approve" | "cancel" | "mismatch" | "revoked") {
+    let delivery = cfg!(deliver_reply) && std::env::var("DELIVER_REPLY").as_deref() == Ok("1");
+    if !(matches!(case.as_str(), "approve" | "cancel" | "mismatch" | "revoked")
+        || delivery && matches!(case.as_str(), "withdrawn" | "hidden"))
+    {
         return Err("unknown consent case".into());
     }
     let request = read_line(tls, f, until)?;
@@ -272,6 +275,18 @@ pub(super) fn author_exchange(
     let (Source::Invited(r), Some(member)) = (&mut f.source, &f.author) else {
         return Err("missing authenticated receipt".into());
     };
+    #[cfg(deliver_reply)]
+    if delivery {
+        let outcome = r.deliver_reply(f.author.take().unwrap(), &answer, &case);
+        match outcome {
+            "delivered exports=1 visible=1" => send(tls, b"250 delivered to invited peer\r\n")?,
+            "stopped reserved=1 visible=0" => send(tls, b"450 transfer stopped\r\n")?,
+            "denied exports=0 visible=0" => send(tls, b"450 local only\r\n")?,
+            _ => unreachable!(),
+        }
+        eprintln!("delivery611={case} {outcome}");
+        return Ok(());
+    }
     let allowed = r.decide_reply(member, &answer);
     if allowed != (case == "approve") || r.decide_reply(member, &answer) {
         return Err("unexpected consent outcome".into());
@@ -286,4 +301,66 @@ pub(super) fn author_exchange(
     };
     eprintln!("consent609={case} {outcome} zero-exports");
     Ok(())
+}
+
+#[cfg(deliver_reply)]
+#[test]
+fn only_the_approved_reply_reaches_the_invited_peer() {
+    for case in [
+        "approve",
+        "cancel",
+        "mismatch",
+        "revoked",
+        "withdrawn",
+        "hidden",
+    ] {
+        let owned = Owned::new();
+        let mut f = owned.fixture(Mode::Invited(Access::Visible));
+        ready(&mut f);
+        bind(&mut f).unwrap();
+        let alias = f.project().unwrap().headers().message_id.clone();
+        let data = std::str::from_utf8(SAMPLE)
+            .unwrap()
+            .replace("<receipt577@member.faction.invalid>", &alias);
+        assert!(accept_local(&mut f, data.as_bytes()).unwrap());
+        let preview = preview_request(&mut f, b"XPREVIEW\r\n").unwrap();
+        let wire = preview
+            .split_once("\r\n\r\n")
+            .unwrap()
+            .1
+            .strip_suffix(".\r\n")
+            .unwrap();
+        let article = Article::parse(wire.as_bytes()).unwrap();
+        assert!(article.headers().references.is_empty());
+        assert_eq!(article.body(), "Synthetic601Reply");
+        let Source::Invited(r) = &mut f.source else {
+            unreachable!()
+        };
+        let post = r.saved.as_ref().unwrap().id;
+        let peer = if case == "mismatch" { "cd" } else { "ab" };
+        let mut answer = format!(
+            "SHARE {} {post} 1 {}\r\n",
+            article.headers().message_id,
+            peer.repeat(16)
+        );
+        if case == "cancel" {
+            answer = "CANCEL\r\n".into();
+        }
+        if case == "revoked" {
+            r.set_member_status(MEMBER, Status::Revoked);
+        }
+        let result = r.deliver_reply(f.author.take().unwrap(), answer.as_bytes(), case);
+        match case {
+            "approve" => {
+                assert_eq!(result, "delivered exports=1 visible=1");
+                assert_eq!(r.received_reply(), vec![wire]);
+            }
+            "withdrawn" | "hidden" => assert_eq!(result, "stopped reserved=1 visible=0"),
+            _ => {
+                assert_eq!(result, "denied exports=0 visible=0");
+                r.check_local_only();
+            }
+        }
+        f.finish().unwrap();
+    }
 }

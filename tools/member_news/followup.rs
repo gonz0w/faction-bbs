@@ -266,6 +266,12 @@ fn observe() -> Result<()> {
                     }
                     data.fill(0);
                     let accepted = cfg!(local_followup) && matched;
+                    if cfg!(local_followup) {
+                        let outcome = if accepted { "accepted" } else { "rejected" };
+                        eprintln!("followup607={case} {outcome} zero-exports");
+                    } else {
+                        eprintln!("followup605={case} rejected zero-exports");
+                    }
                     if accepted {
                         send(&mut tls, b"240 saved locally only\r\n")?;
                         #[cfg(reply_consent)]
@@ -275,12 +281,6 @@ fn observe() -> Result<()> {
                     }
                     tls.shutdown()?;
                     drop(tls);
-                    if cfg!(local_followup) {
-                        let outcome = if accepted { "accepted" } else { "rejected" };
-                        eprintln!("followup607={case} {outcome} zero-exports");
-                    } else {
-                        eprintln!("followup605={case} rejected zero-exports");
-                    }
                     return f.finish();
                 }
                 let expected = if sent { Kind::Reply } else { Kind::Probe };

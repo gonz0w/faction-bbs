@@ -88,31 +88,42 @@ impl Receipt {
         Some(view)
     }
 
-    pub(crate) fn decide_reply(&mut self, member: &Member, line: &[u8]) -> bool {
-        let Some(mut decision) = self.decision.take() else {
-            return false;
-        };
+    pub(super) fn authorize_reply(
+        &mut self,
+        member: &Member,
+        line: &[u8],
+    ) -> Option<(Grant, String)> {
+        let mut decision = self.decision.take()?;
         let Some(offer) = decision.offer.take() else {
-            // An answer before a preview cannot authorize a future offer.
             self.decision = Some(decision);
+            return None;
+        };
+        if line != offer.answer.as_bytes() {
+            return None;
+        }
+        decision.current(self, member)?;
+        let endpoint = &mut self.reader.endpoint;
+        let invite = endpoint.active.as_ref()?.publisher.invitation();
+        let grant = endpoint
+            .site
+            .board
+            .consent_article(member, invite, offer.preview)
+            .ok()?;
+        Some((Grant(decision.post, grant), offer.wire))
+    }
+
+    pub(crate) fn decide_reply(&mut self, member: &Member, line: &[u8]) -> bool {
+        let Some((Grant(post, grant), wire)) = self.authorize_reply(member, line) else {
             return false;
         };
-        if line != offer.answer.as_bytes() || decision.current(self, member).is_none() {
-            return false;
-        }
         let endpoint = &mut self.reader.endpoint;
         let invite = endpoint.active.as_ref().unwrap().publisher.invitation();
         let board = &mut endpoint.site.board;
-        let Ok(grant) = board.consent_article(member, invite, offer.preview) else {
-            return false;
-        };
         // Inspect the permitted bytes locally. No grant goes to the publisher.
         let permitted = board.invited_article(member, invite, &grant);
-        board
-            .withdraw_article(member, invite, decision.post)
-            .unwrap();
+        board.withdraw_article(member, invite, post).unwrap();
         assert!(board.invited_article(member, invite, &grant).is_err());
-        assert_eq!(permitted.unwrap(), offer.wire);
+        assert_eq!(permitted.unwrap(), wire);
         self.check_local_only();
         true
     }
