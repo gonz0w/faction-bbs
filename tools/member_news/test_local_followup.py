@@ -87,3 +87,7 @@ class LocalFollowupTests(unittest.TestCase):
             self.assertFalse(posting_complete(screen))
         self.assertTrue(posting_complete(b'\x1b[40;1HPosting...done.\x1b[K'))
         self.assertTrue(posting_complete(b'Posting...\x1b[1mdone.\x1b[0m'))
+        status = b'Posting ...\x1b[40;8H...done.'
+        self.assertTrue(posting_complete(status))
+        self.assertFalse(posting_complete(status.replace(b'40;8H', b'40;9H')))
+        self.assertFalse(posting_complete(b'\x1b[40;8H...done.'))

@@ -120,7 +120,8 @@ def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
         tls.sendall(data)
         forward_result(peer, tls, trace, receive, accepted)
     # slrn refreshes the status line before returning or offering a retry.
-    screen.clear()
+    if not accepted:
+        screen.clear()
     end = time.monotonic() + 6
     while time.monotonic() < end:
         ready = select.select([master, peer], [], [], 0.1)[0]
@@ -143,6 +144,10 @@ def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
 
 
 def posting_complete(screen):
+    # On our 40-row PTY S-Lang can leave "Posting" in place and overwrite
+    # the final four cells of "Posting ..." starting at column eight.
+    if b'Posting ...\x1b[40;8H...done.' in screen:
+        return True
     plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', screen.replace(b'\x1b(B', b''))
     return b'Posting...done.' in plain
 
