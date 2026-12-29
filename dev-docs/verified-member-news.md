@@ -887,7 +887,6 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 The driver checks all three cases and teardown. Retain sanitized evidence and
 dispose of the marked build target according to the issue's storage decision.
 
-
 ## Saving a bound followup locally
 
 [#607](https://github.com/gonz0w/faction-bbs/issues/607) tests a separate
@@ -902,12 +901,34 @@ export for the reply.
 The offline fixture rejects an empty probe, malformed or ambiguous input, a
 stale reference, replay, revoked access, a hidden or expired receipt and a new
 login without an additional write. The binding and rejecting-reader controls
-also passed. These observations do not establish that an actual reader can
-complete this local acceptance path. Native board controls and the slrn PTY
-trial require fresh authorization and have not been run for this result.
+also passed.
 
-The fixture's dedicated live path is designed to return `240` only after the
-local save. It does not provide a production member endpoint, general news
+On macOS ARM64 with OpenSSL 3.6.3, unmodified slrn 1.0.3 and S-Lang 2.3.3,
+the private trial used verified member TLS and a synthetic board transfer.
+Both reader archive hashes matched their pins. All 14 native board controls
+passed. In each of three reader sessions the fixture rejected slrn's initial
+empty probe with `441`. For the current reference, it saved the reply locally
+before returning `240 saved locally only`. The terminal displayed
+`Posting...done.` after its status redraw. The receiving board contained three
+posts, compared with its two-post starting state.
+
+A controlled editor substituted the first session's reference in the stale
+case. In the third case the fixture revoked access after the submission and
+before resolution. Both received `441`, the controller selected Cancel, and
+each retained the two-post baseline. All cases preserved the read cursor and
+had no pending grant or outgoing export for the reply. Profiles, board data
+and temporary identities were removed, children were reaped, and listeners
+closed.
+
+The first two live attempts each reached `240` but the driver failed to
+recognize the terminal success message. An offline reproduction with the pinned
+S-Lang library exposed incremental redraws across the confirmation prompt and
+posting status. The corrected check reconstructs the complete displayed message
+and preserves negative cursor-position controls. The final three-case trial
+passed. The [issue discussion](https://github.com/gonz0w/faction-bbs/issues/607)
+records the failed attempts and correction.
+
+This fixture does not provide a production member endpoint, general news
 posting, remote threading or sharing. A separate choice and consent for the
 exact reply and destination remain necessary before export.
 
