@@ -36,6 +36,9 @@ class BoundReaderTests(unittest.TestCase):
                  b'References: ' + ALIAS + b'\n\n'
                  + b'\n'.join(b'> ' + line for line in (*NOTICE, marker, b'First577Line')))
         check_draft(draft, marker, reference=ALIAS)
+        for extra in (b'references: ' + OTHER, b' ' + OTHER):
+            with self.assertRaises(AssertionError):
+                check_draft(draft.replace(ALIAS, ALIAS + b'\n' + extra), marker, reference=ALIAS)
         with self.assertRaises(AssertionError):
             check_draft(draft, marker, reference=OTHER)
         with self.assertRaises(AssertionError):

@@ -821,11 +821,11 @@ unchanged, and the tests check pending grants and export counts around the
 experiment. The original publisher's export already existed to create the
 synthetic receipt.
 
-This result covers the offline model and one outstanding display. An ordinary
-reader still needs a consistent Message-ID across discovery, header and article
-requests, together with a safe lifecycle for multiple displays and reconnects.
-The fixture accepts no post and creates no sharing consent. Separate consent
-for the exact reply and destination remains necessary before sharing.
+This result covers the offline model and one outstanding display. At this stage,
+an ordinary reader still needed a consistent Message-ID across discovery, header
+and article requests, together with a safe lifecycle for multiple displays and
+reconnects. The fixture accepts no post and creates no sharing consent. Separate
+consent for the exact reply and destination remains necessary before sharing.
 
 ### Repeat the offline binding checks
 
@@ -835,3 +835,54 @@ Follow the [offline build steps](#invited-receipt-projection) with
 shown. The fixture uses synthetic local boards and does not require a reader
 or private loopback. Dispose of the marked target according to the issue's
 storage decision.
+
+## One bound followup with slrn
+
+[#605](https://github.com/gonz0w/faction-bbs/issues/605) exercised the #603
+binding with unmodified slrn 1.0.3 and S-Lang 2.3.3 on macOS ARM64. Each
+case used a fresh reader profile, a synthetic invited receipt transferred over
+the private board carrier and one verified TLS 1.3 member connection. The hop
+from slrn to the local TLS connector remained plaintext. The reader displayed
+the transferred article and its notices.
+
+In each of three sessions, the fixture rejected slrn's initial empty `POST`
+probe. The same opaque Message-ID appeared in the `HEAD` and `ARTICLE` status
+and header, and in slrn's editor draft. The deliberate followup reached a
+rejecting sink. For the current session its submitted reference resolved to the
+bound receipt. A controlled editor substituted the first session's reference
+in the second session, where it did not resolve. In the third session the
+fixture revoked member access after receiving the submission and before
+resolution, and the reference did not resolve. Each session used a different
+alias. The sink rejected every submission, and slrn displayed the rejection
+before the controller selected Cancel.
+
+The fixture checked the expected member, group, source and current visibility
+at resolution. It consumed the mapping on either outcome. Offline checks cover
+additional wrong-member, wrong-group, ambiguous-reference, expiry, withdrawal,
+reinvitation and new-login cases. The receiving board's posts and read cursor
+stayed unchanged, and its outgoing export count stayed zero. The test checked
+pending grants in the model. The boards, profiles and temporary identities
+were removed, the children were reaped, and both listeners closed.
+
+This trial covers one outstanding display per session. Multiple displays,
+independent NetBSD services and a safe untrusted local reader hop remain
+unproved. It accepts no post and provides no consent to share a reply. Separate
+consent for the exact reply and destination remains necessary before sharing.
+
+### Repeat the bound reader trial
+
+Follow the [private build steps](#private-board-carrier-and-member-reader) with
+`issue605-OWNED`, marker `605` and `--bound-reader` in place of `--peer-tls`.
+Run the offline and native board controls described there. With authorization
+for disposable staging and both private loopbacks, stage the
+[unmodified reader](member-newsreader.md#stage-the-reader) inside `$R/legacy`
+using that directory as the build root. Keep the outer `R` and run this command
+from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn" --bound-reader
+```
+
+The driver checks all three cases and teardown. Retain sanitized evidence and
+dispose of the marked build target according to the issue's storage decision.

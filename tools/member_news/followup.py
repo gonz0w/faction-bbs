@@ -35,9 +35,13 @@ def prepare(root):
 
 def check_draft(draft, marker, reference=REFERENCE):
     headers, body = draft.split(b'\n\n', 1)
+    lines = headers.splitlines()
+    require(not any(row.startswith((b' ', b'\t')) for row in lines), 'folded draft header')
     for line in (b'Newsgroups: faction.local.r1', b'Subject: Re: Invited577Subject',
                  b'References: ' + reference):
-        require(headers.splitlines().count(line) == 1, 'wrong draft headers')
+        name = line.split(b':', 1)[0].lower() + b':'
+        require([row for row in lines if row.lower().startswith(name)] == [line],
+                'wrong draft headers')
     for item in (*NOTICE, marker, b'First577Line'):
         require(any(line.startswith(b'>') and item in line for line in body.splitlines()),
                 'missing automatic quote')
