@@ -225,8 +225,14 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
                         require(not trace and not board.exists(), 'unexpected NNTP activity')
                         print(case, 'rejected', error.verify_code, 'zero reader bytes', flush=True)
         finally:
-            stop(child)
-            os.close(master)
+            if mode == 'invited-live-followup':
+                # Release the controlling PTY before waiting on a reader
+                # that may still be refreshing its rejection prompt.
+                os.close(master)
+                stop(child)
+            else:
+                stop(child)
+                os.close(master)
     with socket.socket() as check:
         check.settimeout(1)
         require(check.connect_ex(address) == errno.ECONNREFUSED, 'listener still reachable')

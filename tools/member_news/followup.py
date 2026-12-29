@@ -1,5 +1,6 @@
 """#601 controlled slrn followup. The only destination is a rejecting fixture."""
 import os
+import re
 import select
 import time
 
@@ -87,3 +88,24 @@ def submit(root, master, peer, tls, marker, trace, receive):
         peer.sendall(denial)
         trace.append(('submission', 441))
         check_events(trace)
+    # slrn refreshes the rejection then waits before offering a retry.
+    screen.clear()
+    end = time.monotonic() + 6
+    while time.monotonic() < end:
+        ready = select.select([master, peer], [], [], 0.1)[0]
+        require(peer not in ready, 'unexpected reader request after rejection')
+        if master in ready:
+            screen.extend(os.read(master, 8192))
+            require(len(screen) <= 65536, 'rejection output limit')
+            if cancellation_ready(screen):
+                os.write(master, b'c')
+                require(not select.select([peer], [], [], 0.3)[0], 'unexpected repost')
+                print('Observed rejection and selected Cancel', flush=True)
+                return
+    raise AssertionError('missing rejection or retry menu')
+
+
+def cancellation_ready(screen):
+    plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', screen)
+    return re.search(rb'Article rejected:.*441 rejected by private trial.*Repost.*Edit.*Cancel',
+                     plain, re.S) is not None

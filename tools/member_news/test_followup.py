@@ -42,3 +42,13 @@ class FollowupTests(unittest.TestCase):
                     events[3:], events[:1] + events[3:] + events[1:3]):
             with self.assertRaises(AssertionError):
                 check_events(bad)
+
+    def test_cancel_requires_rejection_and_repost_menu(self):
+        from followup import cancellation_ready
+        rejection = b'Article rejected: 441 rejected by private trial'
+        prompt = b'Select one: Repost, Edit, Cancel'
+        self.assertFalse(cancellation_ready(prompt))
+        self.assertFalse(cancellation_ready(rejection))
+        self.assertFalse(cancellation_ready(prompt + rejection))
+        self.assertTrue(cancellation_ready(rejection + b'\x1b[0m' +
+                                           b'Select one: \x1b[7mR\x1b[0mepost, Edit, Cancel'))
