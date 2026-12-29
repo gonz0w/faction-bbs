@@ -222,7 +222,7 @@ def split_article(out, proc, command):
 
 
 def interact(master, peer, proc, mode, token, trace, discover=False, harness=False,
-             marker=None, commands=None, output=None, sizes=None):
+             marker=None, commands=None, output=None, sizes=None, native=None):
     out = proc.stdin if commands is None else commands
     header_time = None
     listed = False
@@ -233,7 +233,10 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
     invited = mode.startswith('invited')
     subject = b'Invited577Subject' if invited else b'Faction570Subject'
     last = b'Last577Line' if invited else b'Last570Line'
-    greeting = read_frame(output, 5, False)[0] if output is not None else response(proc, harness=harness)
+    if native is not None:
+        greeting = native(False)
+    else:
+        greeting = read_frame(output, 5, False)[0] if output is not None else response(proc, harness=harness)
     if mode == 'invited-live-untrusted':
         require(greeting == b'502 peer unavailable\r\n', 'invalid peer did not fail closed')
         peer.sendall(greeting)
@@ -262,13 +265,17 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 else:
                     out.write(line + b'\n')
                     out.flush()
-                if output is not None and cmd == 'ARTICLE':
+                if (output is not None or native is not None) and cmd == 'ARTICLE':
                     require(not sizes and trace[-1:] == [('HEAD', 221)], 'unexpected output request')
                     started = time.monotonic()
-                    data, length = output_article(output, mode)
+                    if native is not None:
+                        data = native(True)
+                        length = 4 if data is None else len(data)
+                    else:
+                        data, length = output_article(output, mode)
                     elapsed = time.monotonic() - started
                     sizes.append(length)
-                    print(mode, 'article wait ms', int(elapsed * 1000), 'announced bytes', length, flush=True)
+                    print(mode, 'article wait ms', int(elapsed * 1000), 'TLS bytes' if native else 'announced bytes', length, flush=True)
                     if mode == STALL:
                         require(elapsed > 10 and data is None and b'Invited577Subject' in screen and
                                 not any(x in screen for x in (b'Transfer581-', b'First577Line',
@@ -278,6 +285,8 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                         trace.append(('ARTICLE', 'incomplete'))
                         return author
                     require(elapsed > 15, 'healthy stall not exercised')
+                elif native is not None:
+                    data = native(False)
                 elif output is not None:
                     data = read_frame(output, 5, False)[0]
                 else:

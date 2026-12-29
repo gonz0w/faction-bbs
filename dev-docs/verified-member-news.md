@@ -645,3 +645,73 @@ with tempfile.TemporaryDirectory(dir=target, prefix='member593-') as tmp:
 assert not root.exists()
 PY
 ```
+
+## Ordinary reader on one receiving-board TLS connection
+
+In [#599](https://github.com/gonz0w/faction-bbs/issues/599), an unmodified
+slrn reader discovered the invited group and displayed one approved article.
+The [Rust receiver](../tools/member_news/reader_tls.rs) accepted the login,
+processed the commands and sent the article on the **same** TLS 1.3 connection.
+The board that authenticated the member also held the receipt and checked the
+pending response before each write. The [client bridge](../tools/member_news/reader_tls.py)
+verified the issuer and loopback IP before forwarding commands. It buffered
+each bounded reply on the reader side until complete. The slrn connection to
+that bridge still requires trusted local plaintext loopback.
+
+The staged server allows one connection, at most 48 commands of up to 512
+bytes including CRLF, and 12 seconds for the command phase. It refuses a
+separate body-only path. A short or unfinished control write ends the trial.
+For the article, the server moves the response into the
+[incremental writer](#incremental-tls-writes-on-the-receiving-board) and
+uses its existing retry bounds. A stalled response cannot be completed by
+a separate server relay after the board drops the session.
+
+### Four fresh reader profiles
+
+On macOS ARM64, the trial used the same pinned slrn and S-Lang sources,
+Rust 1.96.0 and OpenSSL 3.6.3 as the earlier controls. A certificate with
+the wrong address failed verification before any reader bytes crossed the
+link. A pending member reached authentication and received 481 without
+discovering a room. For the two approved cases, slrn started without a
+subscription file, authenticated, received a read-only refusal for its POST
+probe, listed the one permitted group, selected it and fetched the header.
+
+| Article outcome | TLS write retries | Accepted by server TLS | Received by client | Forwarded to slrn |
+| --- | ---: | ---: | ---: | ---: |
+| Healthy board heartbeats | 677 | 619 bytes | 619 bytes | One complete response |
+| Silent board link | 635 | 4 bytes | 4 bytes | Zero article bytes |
+
+The healthy article took 16,020 ms from request to complete client response.
+The PTY showed the origin, subject, both notices, one unique transfer marker
+and the expected text including the leading dot. Protocol byte counts do
+not measure terminal rendering. With board reads withheld, both endpoints
+discarded their sessions at 15,011 ms on their own clocks. The client saw
+only the status prefix `220 ` and an abrupt TLS end after 14,961 ms of
+waiting for the article. The earlier header remained visible. No partial
+article reached the reader. Local posts and the nonzero cursor stayed intact.
+
+The TLS exchanges and terminal observations were real. The transport
+injected backpressure after the prefix, and the controller simulated
+silence by withholding peer reads. The boards shared one process. These
+results do not establish independent NetBSD services, posting or reply
+consent, a safe untrusted local hop, or recall of disclosed bytes.
+
+### Repeat the ordinary reader trial
+
+Follow the [private build steps](#private-board-carrier-and-member-reader)
+with `issue599-OWNED`, marker `599` and `--reader-tls` instead of `--peer-tls`.
+Run the same offline commands. With fresh private loopback and staging
+approval, run the carrier checks and [incremental control](#repeat-the-bounded-trial)
+using the 599 marker in the target check. Stage the
+[unmodified reader](member-newsreader.md#stage-the-reader) inside
+`$R/legacy` using that directory as the build root. Keep the outer
+`R` for the command below, run from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn"
+```
+
+The driver checks child exit and listener closure, removes test identities
+and fresh profiles, and verifies board cleanup. Retain only sanitized results
+and source evidence under the issue's storage decision.

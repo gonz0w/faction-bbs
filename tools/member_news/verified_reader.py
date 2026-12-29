@@ -165,7 +165,7 @@ def profile(root, mode, discover):
     return []
 
 
-def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness=False, peer_trust=None):
+def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness=False, peer_trust=None, native=None):
     from tunnel import tunnel
 
     case = mode if mode in endpoints else 'trusted'
@@ -203,21 +203,24 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
             peer, _ = listener.accept()
             listener.close()
             with peer:
-                try:
-                    with tunnel(peer, ca, endpoints[case]) as secure:
-                        require(case == 'trusted', 'invalid server accepted')
-                        run_adapter(root, env, adapter, board, master, secure, mode, token, trace,
-                                    discover, harness, peer_trust)
-                        if mode == 'invited-live-untrusted':
-                            require(not secure.client_bytes and secure.server_bytes and
-                                    trace == [('greeting', 502)], 'unexpected member exchange')
-                        else:
-                            require(secure.client_bytes and secure.server_bytes, 'empty TLS stream')
-                        print(mode, secure.tls_version, secure.client_bytes, secure.server_bytes)
-                except ssl.SSLCertVerificationError as error:
-                    check_denial(peer, case, error)
-                    require(not trace and not board.exists(), 'unexpected NNTP activity')
-                    print(case, 'rejected', error.verify_code, 'zero reader bytes', flush=True)
+                if native is not None:
+                    native(master, peer, token)
+                else:
+                    try:
+                        with tunnel(peer, ca, endpoints[case]) as secure:
+                            require(case == 'trusted', 'invalid server accepted')
+                            run_adapter(root, env, adapter, board, master, secure, mode, token, trace,
+                                        discover, harness, peer_trust)
+                            if mode == 'invited-live-untrusted':
+                                require(not secure.client_bytes and secure.server_bytes and
+                                        trace == [('greeting', 502)], 'unexpected member exchange')
+                            else:
+                                require(secure.client_bytes and secure.server_bytes, 'empty TLS stream')
+                            print(mode, secure.tls_version, secure.client_bytes, secure.server_bytes)
+                    except ssl.SSLCertVerificationError as error:
+                        check_denial(peer, case, error)
+                        require(not trace and not board.exists(), 'unexpected NNTP activity')
+                        print(case, 'rejected', error.verify_code, 'zero reader bytes', flush=True)
         finally:
             stop(child)
             os.close(master)

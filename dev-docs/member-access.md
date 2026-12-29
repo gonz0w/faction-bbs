@@ -124,3 +124,7 @@ delayed TLS write.
 The [receiving-board TLS trial](verified-member-news.md#incremental-tls-writes-on-the-receiving-board)
 stopped an incomplete response on expiry with a verified test client.
 It did not connect an ordinary reader to that writer.
+The [ordinary reader trial](verified-member-news.md#ordinary-reader-on-one-receiving-board-tls-connection)
+then used slrn through a verified client bridge. The receiving board handled
+login, discovery and article output over one connection. The local plaintext
+hop remains a trust boundary.
