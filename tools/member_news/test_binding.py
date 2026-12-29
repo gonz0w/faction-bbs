@@ -37,3 +37,18 @@ class BindingTests(unittest.TestCase):
             src = stage(root, live=True, bound_reader=True)
             for name in ('binding', 'followup', 'reader_tls'):
                 self.assertTrue((src / f'{name}.rs').is_file())
+
+    def test_local_acceptance_requires_its_own_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            marker = root / 'OWNED'
+            marker.write_text('605\n')
+            with self.assertRaises(AssertionError):
+                stage(root, live=True, local_followup=True)
+            marker.write_text('607\n')
+            for flags in ({}, dict(live=True, bound_reader=True), dict(live=True, followup=True)):
+                with self.assertRaises(AssertionError):
+                    stage(root, local_followup=True, **flags)
+            src = stage(root, live=True, local_followup=True)
+            for name in ('binding', 'followup', 'reader_tls', 'local_followup'):
+                self.assertTrue((src / f'{name}.rs').is_file())

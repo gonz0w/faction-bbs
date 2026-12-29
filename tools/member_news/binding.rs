@@ -250,6 +250,12 @@ impl Display {
 
 #[cfg(bound_reader)]
 impl Receipt {
+    #[cfg(local_followup)]
+    pub(crate) fn check_local_only(&self) {
+        unchanged(self);
+        assert!(self.publisher.endpoint.visible().is_empty());
+    }
+
     pub(crate) fn reader_alias(&self) -> Option<&str> {
         self.display.as_ref().map(|d| d.alias.as_str())
     }
@@ -272,6 +278,9 @@ impl Receipt {
         let Some(saved) = self.display.take() else {
             return false;
         };
+        if !self.sharing() {
+            return false;
+        }
         let Some(original) = saved.member.upgrade() else {
             return false;
         };

@@ -454,7 +454,20 @@ impl Fixture {
         self.source.status(Status::Approved)?;
         let member = self.source.board().authenticate(MEMBER, &self.token)?;
         assert_eq!(self.source.board().unread_cursor(&member, 1)?, self.read);
-        assert_eq!(self.source.board().posts(&member, 1, 0)?, self.baseline);
+        #[cfg(not(local_followup))]
+        let expected = &self.baseline;
+        #[cfg(local_followup)]
+        let mut expected = self.baseline.clone();
+        #[cfg(local_followup)]
+        if let Source::Invited(r) = &self.source
+            && let Some(post) = &r.saved
+        {
+            expected.push(post.clone());
+        }
+        assert_eq!(
+            self.source.board().posts(&member, 1, 0)?.as_slice(),
+            expected.as_slice()
+        );
         match &mut self.source {
             Source::Local(board, _) => {
                 assert_eq!(board.room_article(&member, self.post)?.body(), BODY)
@@ -464,7 +477,7 @@ impl Fixture {
         }
         eprintln!(
             "intact posts={} cursor=unchanged value={}",
-            self.baseline.len(),
+            expected.len(),
             self.read
         );
         Ok(())

@@ -1,4 +1,4 @@
-"""#601 controlled slrn followup. The only destination is a rejecting fixture."""
+"""Controlled slrn followups for disposable rejecting and local-only fixtures."""
 import os
 import re
 import select
@@ -56,17 +56,26 @@ def check_submission(data, marker, reference):
             'unexpected draft contents')
 
 
-def check_events(events):
+def check_events(events, accepted=False):
     expected = [('AUTHINFO PASS', 281), ('POST', 340), ('OTHER', 441),
                 ('LIST ACTIVE', 215), ('GROUP', 211), ('HEAD', 221), ('ARTICLE', 220),
-                ('POST', 340), ('submission', 441)]
+                ('POST', 340), ('submission', 240 if accepted else 441)]
     commands = {name for name, _ in expected}
     require([event for event in events if event[0] in commands] == expected,
-            'expected empty probe, discovery, one article and one rejected followup')
+            'expected empty probe, discovery, one article and one deliberate followup')
+
+
+def forward_result(peer, tls, trace, receive, accepted=False):
+    result = receive(tls)
+    require(result == b'240 saved locally only\r\n' if accepted else result.startswith(b'441 '),
+            'unexpected followup result')
+    peer.sendall(result)
+    trace.append(('submission', 240 if accepted else 441))
+    check_events(trace, accepted)
 
 
 def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
-           submitted_reference=None):
+           submitted_reference=None, accepted=False):
     # Only fixed keystrokes in response to the staged reader's known prompts.
     os.write(master, b'f')
     end = time.monotonic() + 12
@@ -109,11 +118,11 @@ def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
                 break
         check_submission(data, marker, reference if submitted_reference is None else submitted_reference)
         tls.sendall(data)
-        denial = receive(tls)
-        require(denial.startswith(b'441 '), 'expected rejection')
-        peer.sendall(denial)
-        trace.append(('submission', 441))
-        check_events(trace)
+        forward_result(peer, tls, trace, receive, accepted)
+    if accepted:
+        require(not select.select([peer], [], [], 0.3)[0], 'unexpected request after local acceptance')
+        print('Forwarded verified local acceptance to slrn', flush=True)
+        return
     # slrn refreshes the rejection then waits before offering a retry.
     screen.clear()
     end = time.monotonic() + 6

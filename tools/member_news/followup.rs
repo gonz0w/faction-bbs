@@ -92,14 +92,22 @@ fn inspect(bytes: &[u8]) -> Option<Kind> {
 }
 
 fn submitted(bytes: &[u8]) -> Option<&str> {
+    Some(parse_reply(bytes)?.reference)
+}
+
+struct ReplyFields<'a> {
+    reference: &'a str,
+    subject: &'a str,
+    body: &'a str,
+}
+
+fn parse_reply(bytes: &[u8]) -> Option<ReplyFields<'_>> {
     if bytes.len() > 4096 {
         return None;
     }
     let text = std::str::from_utf8(bytes).ok()?;
     let (headers, body) = text.split_once("\r\n\r\n")?;
-    if body != "Synthetic601Reply\r\n.\r\n" {
-        return None;
-    }
+    let body = body.strip_suffix("\r\n.\r\n")?;
     let mut group = None;
     let mut reference = None;
     let mut subject = None;
@@ -108,6 +116,9 @@ fn submitted(bytes: &[u8]) -> Option<&str> {
             return None;
         }
         let (name, value) = line.split_once(": ")?;
+        if name.is_empty() || name.bytes().any(|b| b <= b' ' || b == b':') {
+            return None;
+        }
         let field = match name.to_ascii_lowercase().as_str() {
             "newsgroups" => &mut group,
             "references" => &mut reference,
@@ -118,7 +129,15 @@ fn submitted(bytes: &[u8]) -> Option<&str> {
             return None;
         }
     }
-    (group == Some(GROUP) && subject == Some("Re: Invited577Subject")).then_some(reference?)
+    let fields = ReplyFields {
+        reference: reference?,
+        subject: subject?,
+        body,
+    };
+    (group == Some(GROUP)
+        && fields.subject == "Re: Invited577Subject"
+        && fields.body == "Synthetic601Reply")
+        .then_some(fields)
 }
 
 fn source_id(f: &Fixture) -> &str {
@@ -191,6 +210,12 @@ fn observe() -> Result<()> {
     )?;
     #[cfg(bound_reader)]
     let case = std::env::var("BOUND_CASE")?;
+    #[cfg(local_followup)]
+    if std::env::var("LOCAL_FOLLOWUP").as_deref() != Ok("1")
+        || !matches!(case.as_str(), "current" | "stale" | "revoked")
+    {
+        return Err("explicit local trial required".into());
+    }
     let original = source_id(&f).to_owned();
     let until = Instant::now() + Duration::from_secs(25);
     send(&mut tls, b"201 private followup trial\r\n")?;
@@ -203,7 +228,12 @@ fn observe() -> Result<()> {
                 if !current(&mut f, 0) || probed != sent {
                     return Err("unexpected POST".into());
                 }
-                send(&mut tls, b"340 submit for rejection\r\n")?;
+                let prompt: &[u8] = if cfg!(local_followup) && sent {
+                    b"340 local board only\r\n"
+                } else {
+                    b"340 submit for rejection\r\n"
+                };
+                send(&mut tls, prompt)?;
                 let mut data = Vec::new();
                 loop {
                     let part = read_line(&mut tls, &mut f, until)?;
@@ -217,6 +247,7 @@ fn observe() -> Result<()> {
                 }
                 #[cfg(bound_reader)]
                 if sent {
+                    #[cfg(not(local_followup))]
                     let reference = submitted(&data).ok_or("invalid reply")?;
                     if source_id(&f) != original || !f.approved() {
                         return Err("source or member changed".into());
@@ -224,6 +255,9 @@ fn observe() -> Result<()> {
                     if case == "revoked" {
                         f.source.status(Status::Revoked)?;
                     }
+                    #[cfg(local_followup)]
+                    let matched = local_followup::accept_local(&mut f, &data)?;
+                    #[cfg(not(local_followup))]
                     let matched = resolve(&mut f, reference);
                     if !matches!(case.as_str(), "current" | "stale" | "revoked")
                         || matched != (case == "current")
@@ -231,10 +265,20 @@ fn observe() -> Result<()> {
                         return Err("unexpected reference resolution".into());
                     }
                     data.fill(0);
-                    send(&mut tls, b"441 rejected by private trial\r\n")?;
+                    let accepted = cfg!(local_followup) && matched;
+                    if accepted {
+                        send(&mut tls, b"240 saved locally only\r\n")?;
+                    } else {
+                        send(&mut tls, b"441 rejected by private trial\r\n")?;
+                    }
                     tls.shutdown()?;
                     drop(tls);
-                    eprintln!("followup605={case} rejected zero-exports");
+                    if cfg!(local_followup) {
+                        let outcome = if accepted { "accepted" } else { "rejected" };
+                        eprintln!("followup607={case} {outcome} zero-exports");
+                    } else {
+                        eprintln!("followup605={case} rejected zero-exports");
+                    }
                     return f.finish();
                 }
                 let expected = if sent { Kind::Reply } else { Kind::Probe };
