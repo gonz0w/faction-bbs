@@ -131,6 +131,14 @@ impl Receipt {
         }
     }
 
+    #[cfg(followup)]
+    pub(crate) fn followup_source(&self) -> &str {
+        // Check the reverse direction before teardown discards the indexes.
+        assert_eq!(self.reader.endpoint.exports(), 0);
+        assert!(self.publisher.endpoint.visible().is_empty());
+        &self.id
+    }
+
     pub(crate) fn receiver(&mut self) -> &mut Board {
         &mut self.reader.endpoint.site.board
     }

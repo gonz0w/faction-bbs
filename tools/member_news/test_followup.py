@@ -1,0 +1,44 @@
+"""Offline tests for the rejecting slrn followup trial."""
+from pathlib import Path
+import tempfile
+import unittest
+
+from build_invited import stage
+from reader import NOTICE
+
+
+class FollowupTests(unittest.TestCase):
+    def test_dedicated_staging(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / 'OWNED').write_bytes(b'599\n')
+            with self.assertRaises(AssertionError):
+                stage(root, live=True, followup=True)
+            (root / 'OWNED').write_bytes(b'601\n')
+            with self.assertRaises(AssertionError):
+                stage(root, followup=True)
+            src = stage(root, live=True, followup=True)
+            self.assertTrue((src / 'followup.rs').is_file())
+            self.assertIn('mod followup;', (src / 'reader_tls.rs').read_text())
+
+    def test_real_draft_requires_reference_group_and_quoted_source(self):
+        from followup import check_draft
+        marker = b'Transfer581-1234567890abcdef'
+        draft = (b'Newsgroups: faction.local.r1\nSubject: Re: Invited577Subject\n'
+                 b'References: <receipt577@member.faction.invalid>\n\n'
+                 + b'\n'.join(b'> ' + line for line in (*NOTICE, marker, b'First577Line')))
+        check_draft(draft, marker)
+        for key in (b'faction.local.r1', b'Re: Invited577Subject', b'receipt577', marker,
+                    b'First577Line', *NOTICE):
+            with self.assertRaises(AssertionError):
+                check_draft(draft.replace(key, b'unknown'), marker)
+
+    def test_probe_cannot_substitute_for_deliberate_followup(self):
+        from followup import check_events
+        events = [('AUTHINFO PASS', 281), ('POST', 340), ('OTHER', 441), ('LIST ACTIVE', 215),
+                  ('GROUP', 211), ('HEAD', 221), ('ARTICLE', 220), ('POST', 340), ('submission', 441)]
+        check_events(events)
+        for bad in (events[:-2], events + events[-2:], events[:-1] + [('submission', 240)],
+                    events[3:], events[:1] + events[3:] + events[1:3]):
+            with self.assertRaises(AssertionError):
+                check_events(bad)

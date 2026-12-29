@@ -77,14 +77,14 @@ def invited_private(data):
             'local or peer detail in invited projection')
 
 
-def validate_invited(mode, screen, trace, author):
+def validate_invited(mode, screen, trace, author, probe=False):
     invited_private(screen)
     lines = (b'First577Line', b'.Dot577Line', b'Last577Line')
     subject = b'Invited577Subject'
     if mode == 'invited':
         require(author == ORIGIN and ORIGIN in screen and subject in screen,
                 'missing paired origin or subject')
-        require(('AUTHINFO PASS', 281) in trace and ('POST', 440) in trace
+        require(('AUTHINFO PASS', 281) in trace and ('POST', 340 if probe else 440) in trace
                 and ('GROUP', 211) in trace and ('ARTICLE', 220) in trace, 'incomplete receipt')
         positions = [screen.find(marker) for marker in (*NOTICE, *lines)]
         require(-1 not in positions and positions == sorted(positions) and b'..Dot577Line' not in screen,
@@ -104,6 +104,9 @@ def validate_invited(mode, screen, trace, author):
 
 
 def validate(mode, screen, trace, author, marker=None):
+    followup = mode == 'invited-live-followup'
+    if followup:
+        mode = 'invited-live'
     if mode == DRAIN:
         require(trace.count(('ARTICLE', 220)) == 1, 'expected one delayed article')
         mode = WAIT
@@ -124,7 +127,7 @@ def validate(mode, screen, trace, author, marker=None):
             require(b'Transfer581-' not in screen, 'transfer exposed after denial')
         mode = mode.replace('invited-live', 'invited').replace('invited-lost', 'invited-expired')
     if mode.startswith('invited'):
-        return validate_invited(mode, screen, trace, author)
+        return validate_invited(mode, screen, trace, author, followup)
     check_private(screen)
     delivered = ('ARTICLE', 220) in trace or ('BODY', 222) in trace
     if mode == 'approved':
@@ -265,7 +268,7 @@ def interact(master, peer, proc, mode, token, trace, discover=False, harness=Fal
                 else:
                     out.write(line + b'\n')
                     out.flush()
-                if (output is not None or native is not None) and cmd == 'ARTICLE':
+                if (output is not None or native is not None) and cmd == 'ARTICLE' and mode != 'invited-live-followup':
                     require(not sizes and trace[-1:] == [('HEAD', 221)], 'unexpected output request')
                     started = time.monotonic()
                     if native is not None:

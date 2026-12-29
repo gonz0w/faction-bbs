@@ -181,6 +181,9 @@ def session(root, reader, adapter, mode, trace, ca, endpoints, discover, harness
         (root / 'config').write_text(f'nnrpaccess "{host}" "member570" "{token}"\n'
                                      'set force_authentication 1\nset read_active 0\n'
                                      'visible_headers "From:,Subject:,Newsgroups:"\n')
+        if mode == 'invited-live-followup':
+            from followup import prepare
+            prepare(root)
         env = dict(HOME=str(root), SLRNHOME=str(root), TMPDIR=str(root), TERM='xterm',
                    SLRN_SLANG_DIR=str(reader.parents[2] / 'macros'),
                    HOSTNAME='member.invalid', USER='member570', LOGNAME='member570',

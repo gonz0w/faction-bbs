@@ -1,0 +1,89 @@
+"""#601 controlled slrn followup. The only destination is a rejecting fixture."""
+import os
+import select
+import time
+
+from reader import NOTICE, require
+
+
+def prepare(root):
+    # Never run an editor chosen by a host profile or use the operator's identity.
+    (root / 'edit601').write_text(
+        'set -eu\ncp "$1" draft601\n'
+        "sed '/^$/q' draft601 > \"$1\"\n"
+        "printf 'Synthetic601Reply\\n' >> \"$1\"\n")
+    with (root / 'config').open('a') as config:
+        config.write('set username "member570"\nset hostname "member.invalid"\n'
+                     'set realname "Test Member"\nset cc_followup 0\n'
+                     'set generate_message_id 0\nset abort_unmodified_edits 0\n'
+                     'set post_editor_command "/bin/sh ./edit601 %s"\n')
+
+
+def check_draft(draft, marker):
+    headers, body = draft.split(b'\n\n', 1)
+    for line in (b'Newsgroups: faction.local.r1', b'Subject: Re: Invited577Subject',
+                 b'References: <receipt577@member.faction.invalid>'):
+        require(headers.splitlines().count(line) == 1, 'wrong draft headers')
+    for item in (*NOTICE, marker, b'First577Line'):
+        require(any(line.startswith(b'>') and item in line for line in body.splitlines()),
+                'missing automatic quote')
+
+
+def check_events(events):
+    expected = [('AUTHINFO PASS', 281), ('POST', 340), ('OTHER', 441),
+                ('LIST ACTIVE', 215), ('GROUP', 211), ('HEAD', 221), ('ARTICLE', 220),
+                ('POST', 340), ('submission', 441)]
+    commands = {name for name, _ in expected}
+    require([event for event in events if event[0] in commands] == expected,
+            'expected empty probe, discovery, one article and one rejected followup')
+
+
+def submit(root, master, peer, tls, marker, trace, receive):
+    # Only fixed keystrokes in response to the staged reader's known prompts.
+    os.write(master, b'f')
+    end = time.monotonic() + 12
+    screen = bytearray()
+    confirmed = False
+    edited = False
+    while time.monotonic() < end:
+        ready = select.select([master, peer], [], [], 0.1)[0]
+        if master in ready:
+            screen.extend(os.read(master, 8192))
+            require(len(screen) <= 65536, 'prompt output limit')
+            if not confirmed and b'Are you sure you want to followup' in screen:
+                os.write(master, b'y')
+                confirmed = True
+            if not edited and b'Post the message?' in screen:
+                draft = root / 'draft601'
+                require(draft.stat().st_size <= 8192, 'oversize editor draft')
+                check_draft(draft.read_bytes(), marker)
+                os.write(master, b'y')
+                edited = True
+        if peer in ready:
+            require(edited, 'submission before editor confirmation')
+            break
+    else:
+        raise AssertionError(f'no followup request after confirmation={confirmed}, edit={edited}')
+    with peer.makefile('rb') as source:
+        require(source.readline(513) == b'POST\r\n', 'missing deliberate POST')
+        tls.sendall(b'POST\r\n')
+        control = receive(tls)
+        require(control.startswith(b'340 '), 'missing continuation')
+        trace.append(('POST', 340))
+        peer.sendall(control)
+        data = bytearray()
+        while len(data) < 4096:
+            line = source.readline(513)
+            require(len(line) <= 512 and line.endswith(b'\r\n') and len(data)+len(line) <= 4096,
+                    'bad followup length or framing')
+            data.extend(line)
+            if line == b'.\r\n':
+                break
+        require(data.endswith(b'\r\n\r\nSynthetic601Reply\r\n.\r\n') and marker not in data,
+                'unexpected draft contents')
+        tls.sendall(data)
+        denial = receive(tls)
+        require(denial.startswith(b'441 '), 'expected rejection')
+        peer.sendall(denial)
+        trace.append(('submission', 441))
+        check_events(trace)
