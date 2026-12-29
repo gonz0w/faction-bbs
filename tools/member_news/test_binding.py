@@ -52,3 +52,18 @@ class BindingTests(unittest.TestCase):
             src = stage(root, live=True, local_followup=True)
             for name in ('binding', 'followup', 'reader_tls', 'local_followup'):
                 self.assertTrue((src / f'{name}.rs').is_file())
+
+    def test_reply_consent_cannot_enable_itself_on_local_only_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            marker = root / 'OWNED'
+            marker.write_text('607\n')
+            with self.assertRaises(AssertionError):
+                stage(root, live=True, reply_consent=True)
+            marker.write_text('609\n')
+            for flags in ({}, dict(live=True, local_followup=True), dict(live=True, bound_reader=True)):
+                with self.assertRaises(AssertionError):
+                    stage(root, reply_consent=True, **flags)
+            src = stage(root, live=True, reply_consent=True)
+            self.assertTrue((src / 'reply_consent.rs').is_file())
+            self.assertIn('mod reply_consent;', (src / 'invited.rs').read_text())

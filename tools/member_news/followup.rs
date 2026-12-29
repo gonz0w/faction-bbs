@@ -268,6 +268,8 @@ fn observe() -> Result<()> {
                     let accepted = cfg!(local_followup) && matched;
                     if accepted {
                         send(&mut tls, b"240 saved locally only\r\n")?;
+                        #[cfg(reply_consent)]
+                        local_followup::author_exchange(&mut tls, &mut f, until)?;
                     } else {
                         send(&mut tls, b"441 rejected by private trial\r\n")?;
                     }

@@ -132,5 +132,158 @@ pub(super) fn accept_local(f: &mut Fixture, bytes: &[u8]) -> Result<bool> {
     assert_eq!(r.receiver().posts(member, 1, f.post)?, [expected]);
     assert_eq!(r.receiver().unread_cursor(member, 1)?, f.read);
     r.check_local_only();
+    #[cfg(reply_consent)]
+    r.remember_author(member);
     Ok(true)
+}
+
+#[cfg(reply_consent)]
+#[test]
+fn consent_requires_the_whole_current_offer_after_local_acceptance() {
+    let mut prior = String::new();
+    for case in [
+        "approve",
+        "cancel",
+        "destination",
+        "post",
+        "room",
+        "previous",
+        "relogin",
+        "revoked",
+        "hidden",
+        "expired",
+        "hold",
+        "removed",
+    ] {
+        let owned = Owned::new();
+        let mut f = owned.fixture(Mode::Invited(Access::Visible));
+        ready(&mut f);
+        bind(&mut f).unwrap();
+        let alias = f.project().unwrap().headers().message_id.clone();
+        let data = std::str::from_utf8(SAMPLE)
+            .unwrap()
+            .replace("<receipt577@member.faction.invalid>", &alias);
+        let member = f.author.as_ref().unwrap().clone();
+        let Source::Invited(r) = &mut f.source else {
+            unreachable!()
+        };
+        assert!(r.offer_reply(&member).is_none());
+        assert!(accept_local(&mut f, data.as_bytes()).unwrap());
+        let Source::Invited(r) = &mut f.source else {
+            unreachable!()
+        };
+        assert!(!r.decide_reply(&member, b"SHARE\r\n"));
+        for invalid in [b"POST\r\n".as_slice(), b"XPREVIEW 3\r\n", b"XPREVIEW\n"] {
+            assert!(preview_request(&mut f, invalid).is_err());
+        }
+        let preview = preview_request(&mut f, b"XPREVIEW\r\n").unwrap();
+        let Source::Invited(r) = &mut f.source else {
+            unreachable!()
+        };
+        assert!(
+            preview.contains("Destination: harbor abababababababababababababababab\r\nRoom: 1\r\n")
+        );
+        assert!(preview.contains("Both operators can read"));
+        assert!(preview.contains("retain copies after withdrawal."));
+        assert!(preview.contains("Session only."));
+        let wire = preview
+            .split_once("\r\n\r\n")
+            .unwrap()
+            .1
+            .strip_suffix(".\r\n")
+            .unwrap();
+        let article = Article::parse(wire.as_bytes()).unwrap();
+        assert_eq!(article.headers().subject, "Re: Invited577Subject");
+        assert_eq!(article.body(), "Synthetic601Reply");
+        assert!(article.headers().references.is_empty());
+        assert!(!preview.contains(&alias) && !preview.contains(r.followup_source()));
+        let post = r.saved.as_ref().unwrap().id;
+        let answer = format!(
+            "SHARE {} {post} 1 {}\r\n",
+            article.headers().message_id,
+            "ab".repeat(16)
+        );
+        assert_ne!(answer, prior);
+        let mut actor = member.clone();
+        let choice = match case {
+            "cancel" => "CANCEL\r\n".into(),
+            "destination" => answer.replace(&"ab".repeat(16), &"cd".repeat(16)),
+            "post" => answer.replace(&format!(" {post} "), " 99 "),
+            "room" => answer.replace(" 1 ", " 2 "),
+            "previous" => prior.clone(),
+            _ => {
+                match case {
+                    "relogin" => {
+                        actor =
+                            std::rc::Rc::new(r.receiver().authenticate(MEMBER, &f.token).unwrap())
+                    }
+                    "revoked" => r.set_member_status(MEMBER, Status::Revoked),
+                    "hidden" => r.hide(),
+                    "expired" => r.expire(),
+                    "hold" | "removed" => r.change_invitation(case == "hold"),
+                    _ => (),
+                }
+                answer.clone()
+            }
+        };
+        assert_eq!(
+            r.decide_reply(&actor, choice.as_bytes()),
+            case == "approve",
+            "{case}"
+        );
+        assert!(!r.decide_reply(&member, answer.as_bytes()));
+        assert!(r.offer_reply(&member).is_none());
+        prior = answer;
+        f.finish().unwrap();
+    }
+}
+
+#[cfg(reply_consent)]
+fn preview_request(f: &mut Fixture, request: &[u8]) -> Result<String> {
+    if request != b"XPREVIEW\r\n" {
+        return Err("expected separate author request".into());
+    }
+    let (Source::Invited(r), Some(member)) = (&mut f.source, &f.author) else {
+        return Err("missing authenticated receipt".into());
+    };
+    r.offer_reply(member)
+        .ok_or_else(|| "preview unavailable".into())
+}
+
+// A private fixture exchange with the member-side controller. The reader's
+// POST is already complete. None of these records are forwarded to slrn.
+#[cfg(reply_consent)]
+pub(super) fn author_exchange(
+    tls: &mut SslStream<Gate>,
+    f: &mut Fixture,
+    until: Instant,
+) -> Result<()> {
+    let case = std::env::var("CONSENT_CASE")?;
+    if !matches!(case.as_str(), "approve" | "cancel" | "mismatch" | "revoked") {
+        return Err("unknown consent case".into());
+    }
+    let request = read_line(tls, f, until)?;
+    let view = preview_request(f, &request)?;
+    send(tls, view.as_bytes())?;
+    let answer = read_line(tls, f, until)?;
+    if case == "revoked" {
+        f.source.status(Status::Revoked)?;
+    }
+    let (Source::Invited(r), Some(member)) = (&mut f.source, &f.author) else {
+        return Err("missing authenticated receipt".into());
+    };
+    let allowed = r.decide_reply(member, &answer);
+    if allowed != (case == "approve") || r.decide_reply(member, &answer) {
+        return Err("unexpected consent outcome".into());
+    }
+    r.check_local_only();
+    let outcome = if allowed {
+        send(tls, b"250 verified and withdrawn\r\n")?;
+        "verified-withdrawn"
+    } else {
+        send(tls, b"450 local only\r\n")?;
+        "denied"
+    };
+    eprintln!("consent609={case} {outcome} zero-exports");
+    Ok(())
 }
