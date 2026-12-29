@@ -950,3 +950,50 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 Retain sanitized evidence and dispose of the marked target according to the
 issue's storage decision. A later live run needs its own result and teardown
 record.
+
+## Separate consent for a local followup
+
+[#609](https://github.com/gonz0w/faction-bbs/issues/609) tested a separate
+scripted author decision after the #607 local post. On macOS ARM64, the
+private trial used unmodified slrn 1.0.3 and S-Lang 2.3.3 from the pinned,
+verified archives. The 14 native board controls passed. In all four sessions the
+board rejected the initial empty probe with `441` and saved the deliberate
+followup locally before returning `240`. The reader displayed `Posting...done.`
+
+After local acceptance, a separate `XPREVIEW` exchange used the same verified
+member TLS connection. The trial checked an in-memory author view containing
+the complete canonical outgoing article, its decoded reply, the local post,
+room, peer label and public identity, operator visibility, session limits and
+withdrawal limits. A scripted author supplied `SHARE` or Enter. No person made
+the decision and slrn did not display a consent interface.
+
+The approval case returned `250` after the fixture verified that the granted
+bytes matched the preview, withdrew the grant and checked that it could not be
+reused. Cancellation, a substituted destination and access revoked after the
+answer but before the decision each returned `450`. Every case retained the
+three local posts and the unchanged read cursor, with no outgoing export.
+The profiles, boards and temporary identities were removed, children were reaped,
+and listeners closed.
+
+This trial exercises a controlled decision and local verification. It does not
+establish peer delivery, a production member service, a human consent interface
+or NetBSD operation. A member still needs a separate way to review and approve
+the exact reply, destination, operator access, lifetime and withdrawal limits.
+
+### Repeat the reply consent trial
+
+Follow the [private build steps](#private-board-carrier-and-member-reader) with
+`issue609-OWNED`, marker `609` and `--reply-consent` in place of `--peer-tls`.
+Run the offline and native board controls described there. With authorization
+for disposable staging and both private loopbacks, stage the
+[unmodified reader](member-newsreader.md#stage-the-reader) inside `$R/legacy`
+using that directory as the build root. Keep the outer `R` and run this command
+from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn" --reply-consent
+```
+
+Retain sanitized evidence and dispose of the marked build target according to
+the issue's storage decision. Record the result and teardown for any later run.
