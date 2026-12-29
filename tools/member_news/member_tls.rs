@@ -268,7 +268,7 @@ struct Report {
 
 fn trial(silent: bool) -> Result<Report> {
     let owned = Owned::new();
-    let (mut writer, mut reader) = member_pair()?;
+    let (writer, mut reader) = member_pair()?;
     let mut f = Fixture::start(
         &owned.0.join("session"),
         Mode::Invited(Access::Visible),
@@ -276,57 +276,10 @@ fn trial(silent: bool) -> Result<Report> {
         Some("Transfer581-5930000000000001"),
     )?;
     let mut pending = Pending::new(ready(&mut f))?;
-    let mut discarded = [false; 2];
-    let mut waits = 0;
     let start = Instant::now();
-    let mut complete = false;
-    for _ in 0..2048 {
-        if start.elapsed() >= Duration::from_secs(25) {
-            return Err("member trial timeout".into());
-        }
-        writer.get_mut().blocked =
-            pending.accepted > 0 && (silent || start.elapsed() < Duration::from_secs(16));
-        match pending.step(
-            &mut f,
-            0,
-            silent,
-            &mut discarded,
-            &mut |b| match writer.ssl_write(b) {
-                Ok(0) => Err("empty TLS success".into()),
-                Ok(n) => Ok(n),
-                Err(e) if e.code() == ErrorCode::WANT_WRITE => Ok(0),
-                Err(e) => Err(e.into()),
-            },
-        )? {
-            Progress::Done => {
-                complete = true;
-                break;
-            }
-            Progress::Stop => break,
-            Progress::Wait => {
-                waits += 1;
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Progress::More => (),
-        }
-    }
-    // Abort any unfinished SSL_write without another TLS operation on this stream.
-    if complete {
-        writer.shutdown()?;
-    }
-    drop(writer);
-    assert_eq!(complete, !silent);
-    let total = pending.bytes.len();
-    let accepted = pending.accepted;
-    if silent {
-        let Source::Invited(receipt) = &mut f.source else {
-            unreachable!()
-        };
-        while !discarded.iter().all(|d| *d) && start.elapsed() < Duration::from_secs(25) {
-            receipt.service(0, true, &mut discarded);
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
+    let (waits, discarded) = deliver(&mut f, writer, &mut pending, silent)?;
+    let (accepted, total) = (pending.accepted, pending.bytes.len());
+    let complete = !silent;
     let mut data = vec![0; total + 1];
     let mut received = 0;
     while received < data.len() {
@@ -376,4 +329,62 @@ fn trial(silent: bool) -> Result<Report> {
         total,
         discarded,
     })
+}
+
+fn deliver(
+    f: &mut Fixture,
+    mut writer: SslStream<Gate>,
+    pending: &mut Pending,
+    silent: bool,
+) -> Result<(usize, [bool; 2])> {
+    let mut discarded = [false; 2];
+    let mut waits = 0;
+    let start = Instant::now();
+    let mut complete = false;
+    for _ in 0..2048 {
+        if start.elapsed() >= Duration::from_secs(25) {
+            return Err("member trial timeout".into());
+        }
+        writer.get_mut().blocked =
+            pending.accepted > 0 && (silent || start.elapsed() < Duration::from_secs(16));
+        match pending.step(
+            f,
+            0,
+            silent,
+            &mut discarded,
+            &mut |b| match writer.ssl_write(b) {
+                Ok(0) => Err("empty TLS success".into()),
+                Ok(n) => Ok(n),
+                Err(e) if e.code() == ErrorCode::WANT_WRITE => Ok(0),
+                Err(e) => Err(e.into()),
+            },
+        )? {
+            Progress::Done => {
+                complete = true;
+                break;
+            }
+            Progress::Stop => break,
+            Progress::Wait => {
+                waits += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Progress::More => (),
+        }
+    }
+    // Abort any unfinished SSL_write without another TLS operation on this stream.
+    if complete {
+        writer.shutdown()?;
+    }
+    drop(writer);
+    assert_eq!(complete, !silent);
+    if silent {
+        let Source::Invited(receipt) = &mut f.source else {
+            unreachable!()
+        };
+        while !discarded.iter().all(|d| *d) && start.elapsed() < Duration::from_secs(25) {
+            receipt.service(0, true, &mut discarded);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    Ok((waits, discarded))
 }

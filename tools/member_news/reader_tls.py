@@ -1,0 +1,170 @@
+"""#599 approved loopback trial. The reader side owns only the TLS client."""
+import argparse
+import errno
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+
+from news_tls import certificate_set, client_context
+from reader import DRAIN, STALL, interact, require, stop
+from verified_reader import check_denial, check_schedule, session
+
+
+def receive(stream, expired=False):
+    """Buffer one bounded reply on the device. Never forward a partial article."""
+    data = bytearray()
+    end = time.monotonic() + 22
+    while len(data) < 32768:
+        remaining = end - time.monotonic()
+        require(remaining > 0, 'TLS reply deadline')
+        stream.settimeout(remaining)
+        try:
+            part = stream.recv(32768 - len(data))
+        except ssl.SSLEOFError:
+            require(expired and data == b'220 ', 'unexpected TLS truncation')
+            return None
+        require(part and len(data) + len(part) <= 32768, 'short or oversized reply')
+        data.extend(part)
+        if expired:
+            require(b'220 '.startswith(data), 'unexpected data after prefix')
+            continue
+        if len(data) < 4:
+            continue
+        require(data[:3].isdigit() and data[3] == 32, 'invalid status')
+        endmark = (b'\r\n.\r\n' if data[:3] in (b'101', b'215', b'220', b'221', b'224')
+                   else b'\r\n')
+        pos = data.find(endmark)
+        if pos >= 0:
+            require(pos + len(endmark) == len(data), 'extra reply bytes')
+            return bytes(data)
+    raise AssertionError('reply exceeded limit')
+
+
+def verify(mode, report, received):
+    def events(prefix):
+        return [line[len(prefix):] for line in report.splitlines() if line.startswith(prefix)]
+
+    proof = events(b'reader599=')
+    if mode == 'wrong-name':
+        require(proof == [b'denied-before-login'] and not events(b'peer581=') and not received,
+                'unexpected login activity')
+        return
+    require(events(b'peer581=') == [b'verified'] and b'cursor=unchanged' in report,
+            'missing verified receipt or state check')
+    rows = events(b'idle583=')
+    if mode == 'invited-live-pending':
+        require(not proof and not received and not rows, 'unexpected pending delivery')
+        return
+    require(len(proof) == 1 and re.fullmatch(rb'\d+ \d+ \d+', proof[0]), 'missing delivery evidence')
+    accepted, total, waits = map(int, proof[0].split())
+    require(0 < waits <= 2048 and 4 < total <= 32768 and
+            received == accepted == (4 if mode == STALL else total), 'invalid byte counts')
+    check_schedule(mode == STALL, rows)
+
+
+def exchange(master, peer, proc, ca, address, mode, token, marker, trace):
+    sizes = []
+    context = client_context(ca)
+    with socket.create_connection(address, timeout=4) as raw:
+        try:
+            secure = context.wrap_socket(raw, server_hostname=address[0], suppress_ragged_eofs=False)
+        except ssl.SSLCertVerificationError as error:
+            check_denial(peer, mode, error)
+            return 0
+        with secure:
+            require(mode != 'wrong-name' and secure.version() == 'TLSv1.3', 'invalid endpoint')
+            def reply(article):
+                data = receive(secure, article and mode == STALL)
+                if article:
+                    require(data is None or data.startswith(b'220 '), 'article refused')
+                return data
+
+            with secure.makefile('wb') as commands:
+                interact(master, peer, proc, mode, token, trace, discover=True, marker=marker,
+                         commands=commands, native=reply, sizes=sizes)
+            if mode != STALL:
+                secure.settimeout(3)
+                require(secure.recv(1) == b'', 'unexpected trailing response')
+    if mode == 'invited-live-pending':
+        require(not sizes and trace[-1] == ('AUTHINFO PASS', 481), 'missing pending denial')
+        return 0
+    require(('LIST ACTIVE', 215) in trace and ('GROUP', 211) in trace and len(sizes) == 1,
+            'missing discovery or article')
+    return sizes[0]
+
+
+def run_case(root, adapter, reader, trust, ca, mode):
+    trace = []
+    marker = b'Transfer581-' + secrets.token_hex(8).encode()
+    data = root / 'boards'
+    data.mkdir(mode=0o700)
+
+    def native(master, peer, token):
+        env = dict(MEMBER_TLS_FIXTURES=str(trust), PAIRED_PULL_FIXTURES=str(trust / 'boards'),
+                   MEMBER_NEWS_TEST_ROOT=str(data), TMPDIR=str(data), READER_CASE=mode,
+                   MEMBER_NEWS_TOKEN=token, TRANSFER_MARKER=marker.decode())
+        with subprocess.Popen([adapter, '--ignored', '--nocapture', '--test-threads=1',
+                               'serve_reader_tls'], cwd=data, env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
+            try:
+                require(select.select([proc.stderr], [], [], 5)[0], 'adapter startup timeout')
+                port = proc.stderr.readline(32)
+                require(re.fullmatch(rb'port=\d+\n', port), 'missing private listener')
+                address = ('127.0.0.1', int(port[5:]))
+                received = exchange(master, peer, proc, ca, address, mode, token, marker, trace)
+                require(proc.wait(timeout=5) == 0, 'receiving board failed')
+            finally:
+                stop(proc)
+            report = proc.stderr.read(16384)
+            require(len(report) < 16384, 'unexpected diagnostic volume')
+            verify(mode, report, received)
+            for row in report.splitlines():
+                if row.startswith((b'idle583=', b'reader599=')):
+                    print(row.decode('ascii'))
+        with socket.socket() as check:
+            check.settimeout(1)
+            require(check.connect_ex(address) == errno.ECONNREFUSED, 'board listener remained open')
+        require(not list(data.iterdir()), 'board data remains')
+
+    session(root, reader, adapter, mode, trace, ca, {}, True, native=native)
+    print(mode, trace, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', type=Path, required=True)
+    parser.add_argument('--reader', type=Path, required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    target = args.target.resolve(strict=True)
+    reader = args.reader.resolve(strict=True)
+    adapter = (target / 'adapter/member-news').resolve(strict=True)
+    require(not args.target.is_symlink() and not target.stat().st_mode & 0o077
+            and (target / 'OWNED').read_bytes() == b'599\n'
+            and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from check_invited_news import credentials
+    with tempfile.TemporaryDirectory(prefix='trust599-', dir=target) as folder:
+        trust = Path(folder)
+        ca, _ = certificate_set(trust)
+        (trust / 'boards').mkdir(mode=0o700)
+        for side in ('owner', 'subscriber'):
+            credentials(trust / 'boards', side)
+        for mode in ('wrong-name', 'invited-live-pending', DRAIN, STALL):
+            with tempfile.TemporaryDirectory(prefix='reader599-', dir=target) as tmp:
+                run_case(Path(tmp), adapter, reader, trust, ca, mode)
+            require(not Path(tmp).exists(), 'profile remains')
+    require(not trust.exists(), 'identities remain')
+    print('4 cases passed, boards and profiles removed, children reaped, listeners closed')
+
+
+if __name__ == '__main__':
+    main()
