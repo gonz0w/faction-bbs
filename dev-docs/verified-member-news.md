@@ -886,3 +886,67 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 
 The driver checks all three cases and teardown. Retain sanitized evidence and
 dispose of the marked build target according to the issue's storage decision.
+
+## Saving a bound followup locally
+
+[#607](https://github.com/gonz0w/faction-bbs/issues/607) tests a separate
+[local acceptance fixture](../tools/member_news/local_followup.rs) for one
+synthetic invited receipt. Offline tests resolve the current reference and save
+one standalone post through the receiving board API as the authenticated member.
+They check its room, subject and unquoted body, a new local identity, no remote
+parent or references, and an unchanged read cursor. The earlier local posts
+remain intact. The receiving endpoint has no pending sharing grant or outgoing
+export for the reply.
+
+The offline fixture rejects an empty probe, malformed or ambiguous input, a
+stale reference, replay, revoked access, a hidden or expired receipt and a new
+login without an additional write. The binding and rejecting-reader controls
+also passed.
+
+On macOS ARM64 with OpenSSL 3.6.3, unmodified slrn 1.0.3 and S-Lang 2.3.3,
+the private trial used verified member TLS and a synthetic board transfer.
+Both reader archive hashes matched their pins. All 14 native board controls
+passed. In each of three reader sessions the fixture rejected slrn's initial
+empty probe with `441`. For the current reference, it saved the reply locally
+before returning `240 saved locally only`. The terminal displayed
+`Posting...done.` after its status redraw. The receiving board contained three
+posts, compared with its two-post starting state.
+
+A controlled editor substituted the first session's reference in the stale
+case. In the third case the fixture revoked access after the submission and
+before resolution. Both received `441`, the controller selected Cancel, and
+each retained the two-post baseline. All cases preserved the read cursor and
+had no pending grant or outgoing export for the reply. Profiles, board data
+and temporary identities were removed, children were reaped, and listeners
+closed.
+
+The first two live attempts each reached `240` but the driver failed to
+recognize the terminal success message. An offline reproduction with the pinned
+S-Lang library exposed incremental redraws across the confirmation prompt and
+posting status. The corrected check reconstructs the complete displayed message
+and preserves negative cursor-position controls. The final three-case trial
+passed. The [issue discussion](https://github.com/gonz0w/faction-bbs/issues/607)
+records the failed attempts and correction.
+
+This fixture does not provide a production member endpoint, general news
+posting, remote threading or sharing. A separate choice and consent for the
+exact reply and destination remain necessary before export.
+
+### Repeat the local followup checks
+
+Follow the [private build steps](#private-board-carrier-and-member-reader) with
+`issue607-OWNED`, marker `607` and `--local-followup` in place of `--peer-tls`.
+Run the offline checks there. The native board controls and the following slrn
+trial require fresh authorization for disposable staging and private loopbacks.
+Stage the [unmodified reader](member-newsreader.md#stage-the-reader) inside
+`$R/legacy` using that directory as the build root. Keep the outer `R` and run
+this command from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn" --local-followup
+```
+
+Retain sanitized evidence and dispose of the marked target according to the
+issue's storage decision. A later live run needs its own result and teardown
+record.

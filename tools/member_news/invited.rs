@@ -53,6 +53,8 @@ impl ReceiptEndpoint {
 pub(crate) struct Receipt {
     #[cfg(bound_reader)]
     display: Option<binding::Display>,
+    #[cfg(local_followup)]
+    pub(crate) saved: Option<Post>,
     reader: ReceiptEndpoint,
     publisher: ReceiptEndpoint,
     generation: Generation,
@@ -124,6 +126,8 @@ impl Receipt {
         Self {
             #[cfg(bound_reader)]
             display: None,
+            #[cfg(local_followup)]
+            saved: None,
             reader,
             publisher,
             generation,
@@ -394,6 +398,16 @@ impl Drop for Receipt {
             .set_status(&site.root, "raven", Status::Approved)
             .unwrap();
         site.author = site.board.authenticate("raven", &site.pass).unwrap();
+        #[cfg(local_followup)]
+        if let Some(post) = self.saved.take() {
+            self.before
+                .0
+                .iter_mut()
+                .find(|room| room.id == 1)
+                .unwrap()
+                .unread += 1;
+            self.before.1.push(post);
+        }
         assert_eq!(site.local(), self.before);
         assert_eq!(
             site.board.unread_cursor(&site.author, 1).unwrap(),

@@ -1,4 +1,4 @@
-"""#601 controlled slrn followup. The only destination is a rejecting fixture."""
+"""Controlled slrn followups for disposable rejecting and local-only fixtures."""
 import os
 import re
 import select
@@ -56,17 +56,26 @@ def check_submission(data, marker, reference):
             'unexpected draft contents')
 
 
-def check_events(events):
+def check_events(events, accepted=False):
     expected = [('AUTHINFO PASS', 281), ('POST', 340), ('OTHER', 441),
                 ('LIST ACTIVE', 215), ('GROUP', 211), ('HEAD', 221), ('ARTICLE', 220),
-                ('POST', 340), ('submission', 441)]
+                ('POST', 340), ('submission', 240 if accepted else 441)]
     commands = {name for name, _ in expected}
     require([event for event in events if event[0] in commands] == expected,
-            'expected empty probe, discovery, one article and one rejected followup')
+            'expected empty probe, discovery, one article and one deliberate followup')
+
+
+def forward_result(peer, tls, trace, receive, accepted=False):
+    result = receive(tls)
+    require(result == b'240 saved locally only\r\n' if accepted else result.startswith(b'441 '),
+            'unexpected followup result')
+    peer.sendall(result)
+    trace.append(('submission', 240 if accepted else 441))
+    check_events(trace, accepted)
 
 
 def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
-           submitted_reference=None):
+           submitted_reference=None, accepted=False):
     # Only fixed keystrokes in response to the staged reader's known prompts.
     os.write(master, b'f')
     end = time.monotonic() + 12
@@ -109,26 +118,55 @@ def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
                 break
         check_submission(data, marker, reference if submitted_reference is None else submitted_reference)
         tls.sendall(data)
-        denial = receive(tls)
-        require(denial.startswith(b'441 '), 'expected rejection')
-        peer.sendall(denial)
-        trace.append(('submission', 441))
-        check_events(trace)
-    # slrn refreshes the rejection then waits before offering a retry.
-    screen.clear()
+        forward_result(peer, tls, trace, receive, accepted)
+    # slrn refreshes the status line before returning or offering a retry.
+    if not accepted:
+        screen.clear()
     end = time.monotonic() + 6
     while time.monotonic() < end:
         ready = select.select([master, peer], [], [], 0.1)[0]
-        require(peer not in ready, 'unexpected reader request after rejection')
+        require(peer not in ready, 'unexpected reader request after submission')
         if master in ready:
             screen.extend(os.read(master, 8192))
-            require(len(screen) <= 65536, 'rejection output limit')
-            if cancellation_ready(screen):
+            require(len(screen) <= 65536, 'posting output limit')
+            if accepted and posting_complete(screen):
+                require(not select.select([peer], [], [], 0.3)[0], 'unexpected request after local acceptance')
+                print('Observed slrn posting confirmation', flush=True)
+                return
+            if not accepted and cancellation_ready(screen):
                 os.write(master, b'c')
                 require(not select.select([peer], [], [], 0.3)[0], 'unexpected repost')
                 print('Observed rejection and selected Cancel', flush=True)
                 return
+    if accepted:
+        raise AssertionError('missing slrn posting confirmation')
     raise AssertionError('missing rejection or retry menu')
+
+
+def posting_complete(screen):
+    # Reconstruct the 40x160 xterm status row. S-Lang can retain "Post"
+    # from the question, write "ing ..." at column 5, then "...done." at 8.
+    row = bytearray(b' ' * 160)
+    column = 0
+    for part in re.split(rb'(\x1b\[[0-9;?]*[a-zA-Z]|\x1b\(B|\r|\n)', screen):
+        if part == b'\r':
+            column = 0
+        elif part == b'\n':
+            row[:] = b' ' * 160
+            column = 0
+        elif part == b'\x1b[K' and column is not None:
+            row[column:] = b' ' * (160 - column)
+        elif part.startswith(b'\x1b'):
+            if part.endswith((b'H', b'f')):
+                pos = re.fullmatch(rb'\x1b\[40;([0-9]{1,3})[Hf]', part)
+                column = int(pos[1]) - 1 if pos and 1 <= int(pos[1]) <= 160 else None
+        elif column is not None:
+            data = part[:160 - column]
+            row[column:column + len(data)] = data
+            column += len(data)
+            if row.rstrip() == b'Posting...done.':
+                return True
+    return False
 
 
 def cancellation_ready(screen):

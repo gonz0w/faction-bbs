@@ -82,8 +82,25 @@ def verify(mode, report, received):
     check_schedule(mode == STALL, rows)
 
 
+def followup_report(report, bound_case=None, local=False):
+    if local:
+        posts = 3 if bound_case == 'current' else 2
+        intact = [row for row in report.splitlines() if row.startswith(b'intact posts=')]
+        require(len(intact) == 1 and
+                re.fullmatch(rb'intact posts=' + str(posts).encode() + rb' cursor=unchanged value=\d+', intact[0]),
+                'unexpected local post count')
+    proof = ([b'followup601=empty rejected', b'followup601=matched rejected zero-exports']
+             if bound_case is None else
+             [b'followup601=empty rejected',
+              (b'followup607=' if local else b'followup605=') + bound_case.encode() +
+              (b' accepted zero-exports' if local and bound_case == 'current' else b' rejected zero-exports')])
+    require(b'cursor=unchanged' in report and b'peer581=verified' in report and
+            [row for row in report.splitlines() if row.startswith((b'followup601=', b'followup605=', b'followup607='))] == proof,
+            'missing followup evidence')
+
+
 def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
-             bound_case=None, previous=None):
+             bound_case=None, previous=None, local=False):
     sizes = []
     aliases = []
     context = client_context(ca)
@@ -115,7 +132,8 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
                     require(previous is None or aliases[0] != previous, 'session reference reused')
                     submit(root, master, peer, secure, marker, trace, receive,
                            reference=aliases[0],
-                           submitted_reference=previous if bound_case == 'stale' else aliases[0])
+                           submitted_reference=previous if bound_case == 'stale' else aliases[0],
+                           accepted=local and bound_case == 'current')
             if mode != STALL:
                 secure.settimeout(3)
                 require(secure.recv(1) == b'', 'unexpected trailing response')
@@ -129,7 +147,7 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
     return sizes[0]
 
 
-def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=None):
+def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=None, local=False):
     trace = []
     result = []
     marker = b'Transfer581-' + secrets.token_hex(8).encode()
@@ -145,6 +163,8 @@ def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=N
                    MEMBER_NEWS_TOKEN=token, TRANSFER_MARKER=marker.decode())
         if bound_case is not None:
             env['BOUND_CASE'] = bound_case
+        if local:
+            env['LOCAL_FOLLOWUP'] = '1'
         followup = mode == 'invited-live-followup'
         with subprocess.Popen([adapter, '--ignored', '--nocapture', '--test-threads=1',
                                'serve_followup' if followup else 'serve_reader_tls'], cwd=data, env=env,
@@ -155,7 +175,7 @@ def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=N
                 require(re.fullmatch(rb'port=\d+\n', port), 'missing private listener')
                 address = ('127.0.0.1', int(port[5:]))
                 received = exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
-                                    bound_case, previous)
+                                    bound_case, previous, local)
                 result.append(received)
                 require(proc.wait(timeout=5) == 0, 'receiving board failed')
             finally:
@@ -163,14 +183,7 @@ def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=N
             report = proc.stderr.read(16384)
             require(len(report) < 16384, 'unexpected diagnostic volume')
             if followup:
-                proof = ([b'followup601=empty rejected', b'followup601=matched rejected zero-exports']
-                         if bound_case is None else
-                         [b'followup601=empty rejected',
-                          b'followup605=' + bound_case.encode() + b' rejected zero-exports'])
-                require(b'cursor=unchanged' in report and b'peer581=verified' in report and
-                        [r for r in report.splitlines() if r.startswith((b'followup601=', b'followup605='))] ==
-                        proof,
-                        'missing followup evidence')
+                followup_report(report, bound_case, local)
             else:
                 verify(mode, report, received)
             for row in report.splitlines():
@@ -193,13 +206,15 @@ def main():
     trial = parser.add_mutually_exclusive_group()
     trial.add_argument('--followup', action='store_true', help='run the #601 rejecting trial')
     trial.add_argument('--bound-reader', action='store_true', help='run the #605 bound reference trial')
+    trial.add_argument('--local-followup', action='store_true', help='run the #607 local acceptance trial')
     args = parser.parse_args()
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
     adapter = (target / 'adapter/member-news').resolve(strict=True)
+    marker = b'607\n' if args.local_followup else b'605\n' if args.bound_reader else b'601\n' if args.followup else b'599\n'
     require(not args.target.is_symlink() and not target.stat().st_mode & 0o077
-            and (target / 'OWNED').read_bytes() == (b'605\n' if args.bound_reader else b'601\n' if args.followup else b'599\n')
+            and (target / 'OWNED').read_bytes() == marker
             and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from check_invited_news import credentials
@@ -209,17 +224,18 @@ def main():
         (trust / 'boards').mkdir(mode=0o700)
         for side in ('owner', 'subscriber'):
             credentials(trust / 'boards', side)
-        modes = (('current', 'stale', 'revoked') if args.bound_reader else
+        bound = args.bound_reader or args.local_followup
+        modes = (('current', 'stale', 'revoked') if bound else
                  ('invited-live-followup',) if args.followup else
                  ('wrong-name', 'invited-live-pending', DRAIN, STALL))
         previous = None
         observed = set()
         for case in modes:
-            mode = 'invited-live-followup' if args.bound_reader else case
+            mode = 'invited-live-followup' if bound else case
             with tempfile.TemporaryDirectory(prefix='reader599-', dir=target) as tmp:
                 alias = run_case(Path(tmp), adapter, reader, trust, ca, mode,
-                                 case if args.bound_reader else None, previous)
-                if args.bound_reader:
+                                 case if bound else None, previous, local=args.local_followup)
+                if bound:
                     require(alias not in observed, 'session reference reused')
                     observed.add(alias)
                     if previous is None:
