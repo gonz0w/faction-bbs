@@ -997,3 +997,45 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 
 Retain sanitized evidence and dispose of the marked build target according to
 the issue's storage decision. Record the result and teardown for any later run.
+
+
+## Delivering a separately approved followup
+
+[#611](https://github.com/gonz0w/faction-bbs/issues/611) tested one synthetic
+followup between disposable boards on macOS. All six sessions used the pinned,
+unmodified slrn 1.0.3 and S-Lang 2.3.3 reader. The empty posting probe was
+rejected, and slrn received `240` and confirmed the local post before a separate
+scripted author decision. In the approval case, the invited peer pulled the
+exact canonical preview once over the reverse mutual TLS connection. The complete
+reply became visible at that peer. The trial did not import the source text or
+create a remote thread.
+
+Cancellation, a substituted destination and revoked access produced no export.
+In two interrupted transfers the fixture withdrew the reply or hid its source
+after the first fragment. Each stopped on the next fragment, with one reserved
+export and no visible reply. The boards kept their local content and read cursors,
+including the locally accepted reply. All 14 native board controls passed.
+Profiles and boards were removed, children were reaped and listeners closed.
+
+The decision was scripted, and both boards were private synthetic fixtures.
+This result does not establish a human consent interface, persistent import,
+external delivery, a production service or NetBSD operation. A local post alone
+grants no sharing permission.
+
+### Repeat the peer reply trial
+
+Follow the [private build steps](#private-board-carrier-and-member-reader) with
+`issue611-OWNED`, marker `611` and `--deliver-reply` in place of `--peer-tls`.
+Run the offline and native board controls described there. With authorization
+for disposable staging and both private loopbacks, stage the
+[unmodified reader](member-newsreader.md#stage-the-reader) inside `$R/legacy`
+using that directory as the build root. Keep the outer `R` and run this command
+from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn" --deliver-reply
+```
+
+Retain sanitized evidence and dispose of the marked target according to the
+issue's storage decision. Record the result and teardown for any later run.
