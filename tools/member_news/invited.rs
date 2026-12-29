@@ -51,6 +51,8 @@ impl ReceiptEndpoint {
 }
 
 pub(crate) struct Receipt {
+    #[cfg(reply_consent)]
+    decision: Option<reply_consent::Decision>,
     #[cfg(bound_reader)]
     display: Option<binding::Display>,
     #[cfg(local_followup)]
@@ -124,6 +126,8 @@ impl Receipt {
         let generation = active.publisher.generation().clone();
         let id = active.receipts[0].0.clone();
         Self {
+            #[cfg(reply_consent)]
+            decision: None,
             #[cfg(bound_reader)]
             display: None,
             #[cfg(local_followup)]

@@ -9,7 +9,10 @@ from reader import require
 
 
 def stage(root, live=False, idle=False, member_input=False, member_output=False, member_tls=False,
-          reader_tls=False, followup=False, binding=False, bound_reader=False, local_followup=False):
+          reader_tls=False, followup=False, binding=False, bound_reader=False, local_followup=False,
+          reply_consent=False):
+    require(not reply_consent or (live and not local_followup), "dedicated consent trial required")
+    local_followup = local_followup or reply_consent
     require(not local_followup or (live and not bound_reader), "dedicated local followup required")
     bound_reader = bound_reader or local_followup
     require(not bound_reader or (live and not followup), "dedicated bound reader required")
@@ -22,7 +25,8 @@ def stage(root, live=False, idle=False, member_input=False, member_output=False,
     require(not member_tls or (live and not (idle or member_input or member_output)),
             "member TLS requires a dedicated native trial")
     require(not (idle or member_input or member_output) or live, "idle requires the native carrier")
-    issue = next(n for flag, n in ((local_followup, 607), (bound_reader, 605), (binding, 603), (followup, 601), (reader_tls, 599), (member_tls, 593),
+    issue = next(n for flag, n in ((reply_consent, 609), (local_followup, 607), (bound_reader, 605),
+                 (binding, 603), (followup, 601), (reader_tls, 599), (member_tls, 593),
                  (member_output, 587), (member_input, 585), (idle, 583), (live, 581),
                  (True, 579)) if flag)
     marker = f'{issue}\n'.encode()
@@ -42,6 +46,10 @@ def stage(root, live=False, idle=False, member_input=False, member_output=False,
         shutil.copyfile(here / 'binding.rs', src / 'binding.rs')
         with (src / 'invited.rs').open('a') as out:
             out.write('\n#[path = "binding.rs"]\nmod binding;\n')
+    if reply_consent:
+        shutil.copyfile(here / 'reply_consent.rs', src / 'reply_consent.rs')
+        with (src / 'invited.rs').open('a') as out:
+            out.write('\n#[path = "reply_consent.rs"]\nmod reply_consent;\n')
     if member_tls:
         shutil.copyfile(here / 'member_tls.rs', src / 'member_tls.rs')
         with (src / 'tests.rs').open('a') as out:
@@ -99,22 +107,27 @@ def main():
     parser.add_argument('--binding', action='store_true', help='build the #603 offline reference tests')
     parser.add_argument("--bound-reader", action="store_true", help="build the #605 reader trial")
     parser.add_argument("--local-followup", action="store_true", help="build the #607 local posting trial")
+    parser.add_argument("--reply-consent", action="store_true", help="build the #609 author decision trial")
     args = parser.parse_args()
-    live = args.local_followup or args.bound_reader or args.followup or args.reader_tls or args.member_tls or args.peer_tls or args.idle or args.member_input or args.member_output
+    local = args.local_followup or args.reply_consent
+    live = (local or args.bound_reader or args.followup or args.reader_tls or args.member_tls
+            or args.peer_tls or args.idle or args.member_input or args.member_output)
     os.umask(0o077)
     root = args.target.absolute()
     src = stage(root, live, args.idle, args.member_input, args.member_output, args.member_tls, args.reader_tls,
-                args.followup, args.binding, args.bound_reader, args.local_followup)
+                args.followup, args.binding, args.bound_reader, args.local_followup, args.reply_consent)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]
     for name in ('faction_core', 'faction_articles'):
         command += ['--extern', name + '=' + str(output / ('lib' + name + '.rlib'))]
-    if args.local_followup:
+    if args.reply_consent:
+        command += ['--cfg', 'reply_consent']
+    if local:
         command += ['--cfg', 'local_followup']
-    if args.bound_reader or args.local_followup:
+    if args.bound_reader or local:
         command += ['--cfg', 'bound_reader']
-    if args.followup or args.bound_reader or args.local_followup:
+    if args.followup or args.bound_reader or local:
         command += ['--cfg', 'followup']
     if live:
         command += ['--cfg', 'peer_tls', '--extern', 'openssl=' + str(output / 'libopenssl.rlib'),
