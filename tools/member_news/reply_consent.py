@@ -11,6 +11,7 @@ PEER = b'ab' * 16
 NOTICE = b'Both operators can read this article. Recipients can retain copies after withdrawal.'
 LIMITS = b'Session only. Up to 16 articles of 4096 bytes per direction. Fresh consent after loss.'
 CASES = ('approve', 'cancel', 'mismatch', 'revoked')
+DELIVERY_CASES = CASES + ('withdrawn', 'hidden')
 
 
 @dataclass(frozen=True)
@@ -73,8 +74,8 @@ def decision(offer, author=None):
             + str(offer.room).encode() + b' ' + offer.peer + b'\r\n')
 
 
-def exchange(tls, receive, case):
-    require(case in CASES, 'invalid consent case')
+def exchange(tls, receive, case, deliver=False):
+    require(case in (DELIVERY_CASES if deliver else CASES), 'invalid consent case')
     tls.sendall(b'XPREVIEW\r\n')
     offer = parse_offer(receive(tls))
 
@@ -83,22 +84,36 @@ def exchange(tls, receive, case):
         with BytesIO() as view:
             def answer():
                 require(offer.wire in view.getvalue(), 'incomplete author view')
-                return b'SHARE\n' if case in ('approve', 'mismatch', 'revoked') else b'\n'
+                return b'\n' if case == 'cancel' else b'SHARE\n'
             return ask_author(shown, view, answer)
 
     command = decision(offer, controlled_author)
     if case == 'mismatch':
         command = command.removesuffix(PEER + b'\r\n') + b'cd' * 16 + b'\r\n'
     tls.sendall(command)
-    expected = b'250 verified and withdrawn\r\n' if case == 'approve' else b'450 local only\r\n'
+    if deliver and case == 'approve':
+        expected = b'250 delivered to invited peer\r\n'
+    elif deliver and case in ('withdrawn', 'hidden'):
+        expected = b'450 transfer stopped\r\n'
+    else:
+        expected = b'250 verified and withdrawn\r\n' if case == 'approve' else b'450 local only\r\n'
     require(receive(tls) == expected, 'unexpected separate consent result')
     print('Separate controlled author decision', case, flush=True)
     return offer.message_id
 
 
-def check_report(report, case):
-    require(case in CASES, 'invalid consent report case')
-    outcome = b'verified-withdrawn' if case == 'approve' else b'denied'
-    require([row for row in report.splitlines() if row.startswith(b'consent609=')] ==
-            [b'consent609=' + case.encode() + b' ' + outcome + b' zero-exports'],
-            'missing separate consent evidence')
+def check_report(report, case, deliver=False):
+    require(case in (DELIVERY_CASES if deliver else CASES), 'invalid consent report case')
+    if deliver:
+        if case == 'approve':
+            outcome = b'delivered exports=1 visible=1'
+        elif case in ('withdrawn', 'hidden'):
+            outcome = b'stopped reserved=1 visible=0'
+        else:
+            outcome = b'denied exports=0 visible=0'
+        expected = b'delivery611=' + case.encode() + b' ' + outcome
+    else:
+        outcome = b'verified-withdrawn' if case == 'approve' else b'denied'
+        expected = b'consent609=' + case.encode() + b' ' + outcome + b' zero-exports'
+    require([row for row in report.splitlines() if row.startswith((b'consent609=', b'delivery611='))] ==
+            [expected], 'missing separate consent evidence')

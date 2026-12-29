@@ -127,3 +127,33 @@ impl Link {
         eprintln!("peer581=rejected");
     }
 }
+
+#[cfg(deliver_reply)]
+impl Link {
+    pub(in super::super) fn request_reply(sender: &mut Self, peer: &mut Self) {
+        assert_eq!(sender.0.bytes_sent, 0);
+        peer.0.pull(0).unwrap();
+        assert_eq!(sender.0.read(0), Ok(None));
+    }
+
+    pub(in super::super) fn reply_fragment(
+        sender: &mut Self,
+        peer: &mut Self,
+    ) -> Result<(), Failure> {
+        let before = sender.0.bytes_sent;
+        if let Err(error) = sender.0.fragment(0) {
+            assert_eq!(sender.0.bytes_sent, before);
+            return Err(error);
+        }
+        assert!(sender.0.bytes_sent > before);
+        let complete = !sender.0.endpoint.pending();
+        assert_eq!(peer.0.read(0), Ok(complete.then_some(New)));
+        assert_eq!(peer.0.tls.ssl().version_str(), "TLSv1.3");
+        Ok(())
+    }
+
+    pub(in super::super) fn observe_stop(&mut self) {
+        assert_eq!(self.0.read(0), Err(Stop));
+        assert!(self.0.endpoint.off());
+    }
+}

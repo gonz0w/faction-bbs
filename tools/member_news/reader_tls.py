@@ -100,7 +100,7 @@ def followup_report(report, bound_case=None, local=False):
 
 
 def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
-             bound_case=None, previous=None, local=False, consent_case=None):
+             bound_case=None, previous=None, local=False, consent_case=None, deliver=False):
     sizes = []
     aliases = []
     consent_id = None
@@ -137,7 +137,7 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
                            accepted=local and bound_case == 'current')
                 if consent_case is not None:
                     from reply_consent import exchange as author_exchange
-                    consent_id = author_exchange(secure, receive, consent_case)
+                    consent_id = author_exchange(secure, receive, consent_case, deliver=deliver)
             if mode != STALL:
                 secure.settimeout(3)
                 require(secure.recv(1) == b'', 'unexpected trailing response')
@@ -151,7 +151,7 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
     return sizes[0]
 
 
-def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=None, local=False, consent_case=None):
+def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=None, local=False, consent_case=None, deliver=False):
     trace = []
     result = []
     marker = b'Transfer581-' + secrets.token_hex(8).encode()
@@ -171,6 +171,8 @@ def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=N
             env['LOCAL_FOLLOWUP'] = '1'
         if consent_case is not None:
             env['CONSENT_CASE'] = consent_case
+        if deliver:
+            env['DELIVER_REPLY'] = '1'
         followup = mode == 'invited-live-followup'
         with subprocess.Popen([adapter, '--ignored', '--nocapture', '--test-threads=1',
                                'serve_followup' if followup else 'serve_reader_tls'], cwd=data, env=env,
@@ -181,7 +183,7 @@ def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=N
                 require(re.fullmatch(rb'port=\d+\n', port), 'missing private listener')
                 address = ('127.0.0.1', int(port[5:]))
                 received = exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
-                                    bound_case, previous, local, consent_case)
+                                    bound_case, previous, local, consent_case, deliver)
                 result.append(received)
                 require(proc.wait(timeout=5) == 0, 'receiving board failed')
             finally:
@@ -192,7 +194,7 @@ def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=N
                 followup_report(report, bound_case, local)
                 if consent_case is not None:
                     from reply_consent import check_report
-                    check_report(report, consent_case)
+                    check_report(report, consent_case, deliver=deliver)
             else:
                 verify(mode, report, received)
             for row in report.splitlines():
@@ -217,12 +219,13 @@ def main():
     trial.add_argument('--bound-reader', action='store_true', help='run the #605 bound reference trial')
     trial.add_argument('--local-followup', action='store_true', help='run the #607 local acceptance trial')
     trial.add_argument('--reply-consent', action='store_true', help='run the #609 separate author decision trial')
+    trial.add_argument('--deliver-reply', action='store_true', help='run the #611 invited peer delivery trial')
     args = parser.parse_args()
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
     adapter = (target / 'adapter/member-news').resolve(strict=True)
-    marker = b'609\n' if args.reply_consent else b'607\n' if args.local_followup else b'605\n' if args.bound_reader else b'601\n' if args.followup else b'599\n'
+    marker = b'611\n' if args.deliver_reply else b'609\n' if args.reply_consent else b'607\n' if args.local_followup else b'605\n' if args.bound_reader else b'601\n' if args.followup else b'599\n'
     require(not args.target.is_symlink() and not target.stat().st_mode & 0o077
             and (target / 'OWNED').read_bytes() == marker
             and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
@@ -234,8 +237,9 @@ def main():
         (trust / 'boards').mkdir(mode=0o700)
         for side in ('owner', 'subscriber'):
             credentials(trust / 'boards', side)
-        bound = args.bound_reader or args.local_followup or args.reply_consent
-        modes = (('approve', 'cancel', 'mismatch', 'revoked') if args.reply_consent else
+        bound = args.bound_reader or args.local_followup or args.reply_consent or args.deliver_reply
+        modes = (('approve', 'cancel', 'mismatch', 'revoked', 'withdrawn', 'hidden') if args.deliver_reply else
+                 ('approve', 'cancel', 'mismatch', 'revoked') if args.reply_consent else
                  ('current', 'stale', 'revoked') if bound else
                  ('invited-live-followup',) if args.followup else
                  ('wrong-name', 'invited-live-pending', DRAIN, STALL))
@@ -244,12 +248,14 @@ def main():
         offers = set()
         for case in modes:
             mode = 'invited-live-followup' if bound else case
-            bound_case = 'current' if args.reply_consent else case if bound else None
+            bound_case = 'current' if args.reply_consent or args.deliver_reply else case if bound else None
             with tempfile.TemporaryDirectory(prefix='reader599-', dir=target) as tmp:
-                extra = {'consent_case': case} if args.reply_consent else {}
+                extra = {'consent_case': case} if args.reply_consent or args.deliver_reply else {}
+                if args.deliver_reply:
+                    extra['deliver'] = True
                 alias = run_case(Path(tmp), adapter, reader, trust, ca, mode,
-                                 bound_case, previous, local=args.local_followup or args.reply_consent, **extra)
-                if args.reply_consent:
+                                 bound_case, previous, local=args.local_followup or args.reply_consent or args.deliver_reply, **extra)
+                if args.reply_consent or args.deliver_reply:
                     alias, offer_id = alias
                     require(offer_id not in offers, 'consent offer identity reused')
                     offers.add(offer_id)

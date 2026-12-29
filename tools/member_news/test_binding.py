@@ -67,3 +67,18 @@ class BindingTests(unittest.TestCase):
             src = stage(root, live=True, reply_consent=True)
             self.assertTrue((src / 'reply_consent.rs').is_file())
             self.assertIn('mod reply_consent;', (src / 'invited.rs').read_text())
+
+    def test_deliver_reply_cannot_enable_itself_on_consent_only_target(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            marker = root / 'OWNED'
+            marker.write_text('609\n')
+            with self.assertRaises(AssertionError):
+                stage(root, live=True, deliver_reply=True)
+            marker.write_text('611\n')
+            for flags in ({}, dict(live=True, reply_consent=True), dict(live=True, bound_reader=True)):
+                with self.assertRaises(AssertionError):
+                    stage(root, deliver_reply=True, **flags)
+            src = stage(root, live=True, deliver_reply=True)
+            self.assertTrue((src / 'reply_delivery.rs').is_file())
+            self.assertIn('mod reply_delivery;', (src / 'invited.rs').read_text())
