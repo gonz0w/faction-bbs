@@ -52,3 +52,7 @@ class FollowupTests(unittest.TestCase):
         self.assertFalse(cancellation_ready(prompt + rejection))
         self.assertTrue(cancellation_ready(rejection + b'\x1b[0m' +
                                            b'Select one: \x1b[7mR\x1b[0mepost, Edit, Cancel'))
+        # xterm in slrn's -C- mode resets the character set after each bold key.
+        self.assertTrue(cancellation_ready(
+            rejection + b'\rSelect one: \x1b[1mR\x1b(B\x1b[mepost, '
+            b'\x1b[1mE\x1b(B\x1b[mdit, \x1b[1mC\x1b(B\x1b[mancel'))

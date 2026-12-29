@@ -106,6 +106,6 @@ def submit(root, master, peer, tls, marker, trace, receive):
 
 
 def cancellation_ready(screen):
-    plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', screen)
+    plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', screen.replace(b'\x1b(B', b''))
     return re.search(rb'Article rejected:.*441 rejected by private trial.*Repost.*Edit.*Cancel',
                      plain, re.S) is not None
