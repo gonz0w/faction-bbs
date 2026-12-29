@@ -9,13 +9,18 @@ from reader import require
 
 
 def stage(root, live=False, idle=False, member_input=False, member_output=False, member_tls=False,
-          reader_tls=False):
+          reader_tls=False, followup=False):
+    require(not followup or (live and not reader_tls), "dedicated followup target required")
+    reader_tls = reader_tls or followup
     require(not reader_tls or (live and not member_tls), "separate reader TLS trial required")
     member_tls = member_tls or reader_tls
     require(not member_tls or (live and not (idle or member_input or member_output)),
             "member TLS requires a dedicated native trial")
     require(not (idle or member_input or member_output) or live, "idle requires the native carrier")
-    marker = b'599\n' if reader_tls else b'593\n' if member_tls else b'587\n' if member_output else b'585\n' if member_input else b'583\n' if idle else b'581\n' if live else b'579\n'
+    issue = next(n for flag, n in ((followup, 601), (reader_tls, 599), (member_tls, 593),
+                 (member_output, 587), (member_input, 585), (idle, 583), (live, 581),
+                 (True, 579)) if flag)
+    marker = f'{issue}\n'.encode()
     require(root.resolve() == root and not root.stat().st_mode & 0o077
             and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == marker,
             'matching private target required')
@@ -36,6 +41,10 @@ def stage(root, live=False, idle=False, member_input=False, member_output=False,
         shutil.copyfile(here / 'reader_tls.rs', src / 'reader_tls.rs')
         with (src / 'member_tls.rs').open('a') as out:
             out.write('\n#[path = "reader_tls.rs"]\nmod reader_tls;\n')
+    if followup:
+        shutil.copyfile(here / 'followup.rs', src / 'followup.rs')
+        with (src / 'reader_tls.rs').open('a') as out:
+            out.write('\n#[path = "followup.rs"]\nmod followup;\n')
     if live:
         shutil.copyfile(here / 'link.rs', src / 'link.rs')
         with (src / 'single.rs').open('a') as out:
@@ -73,16 +82,19 @@ def main():
     parser.add_argument('--member-output', action='store_true', help='build the #587 stalled output trial')
     parser.add_argument('--member-tls', action='store_true', help='build the #593 native member TLS trial')
     parser.add_argument('--reader-tls', action='store_true', help='build the #599 ordinary reader trial')
+    parser.add_argument('--followup', action='store_true', help='build the #601 rejecting reply trial')
     args = parser.parse_args()
-    live = args.reader_tls or args.member_tls or args.peer_tls or args.idle or args.member_input or args.member_output
+    live = args.followup or args.reader_tls or args.member_tls or args.peer_tls or args.idle or args.member_input or args.member_output
     os.umask(0o077)
     root = args.target.absolute()
-    src = stage(root, live, args.idle, args.member_input, args.member_output, args.member_tls, args.reader_tls)
+    src = stage(root, live, args.idle, args.member_input, args.member_output, args.member_tls, args.reader_tls, args.followup)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]
     for name in ('faction_core', 'faction_articles'):
         command += ['--extern', name + '=' + str(output / ('lib' + name + '.rlib'))]
+    if args.followup:
+        command += ['--cfg', 'followup']
     if live:
         command += ['--cfg', 'peer_tls', '--extern', 'openssl=' + str(output / 'libopenssl.rlib'),
                     '-L', 'native=' + str(Path(os.environ['OPENSSL_DIR']) / 'lib')]

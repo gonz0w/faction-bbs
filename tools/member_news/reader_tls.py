@@ -70,7 +70,7 @@ def verify(mode, report, received):
     check_schedule(mode == STALL, rows)
 
 
-def exchange(master, peer, proc, ca, address, mode, token, marker, trace):
+def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root):
     sizes = []
     context = client_context(ca)
     with socket.create_connection(address, timeout=4) as raw:
@@ -90,9 +90,14 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace):
             with secure.makefile('wb') as commands:
                 interact(master, peer, proc, mode, token, trace, discover=True, marker=marker,
                          commands=commands, native=reply, sizes=sizes)
+            if mode == 'invited-live-followup':
+                from followup import submit
+                submit(root, master, peer, secure, marker, trace, receive)
             if mode != STALL:
                 secure.settimeout(3)
                 require(secure.recv(1) == b'', 'unexpected trailing response')
+    if mode == 'invited-live-followup':
+        return None
     if mode == 'invited-live-pending':
         require(not sizes and trace[-1] == ('AUTHINFO PASS', 481), 'missing pending denial')
         return 0
@@ -111,21 +116,28 @@ def run_case(root, adapter, reader, trust, ca, mode):
         env = dict(MEMBER_TLS_FIXTURES=str(trust), PAIRED_PULL_FIXTURES=str(trust / 'boards'),
                    MEMBER_NEWS_TEST_ROOT=str(data), TMPDIR=str(data), READER_CASE=mode,
                    MEMBER_NEWS_TOKEN=token, TRANSFER_MARKER=marker.decode())
+        followup = mode == 'invited-live-followup'
         with subprocess.Popen([adapter, '--ignored', '--nocapture', '--test-threads=1',
-                               'serve_reader_tls'], cwd=data, env=env,
+                               'serve_followup' if followup else 'serve_reader_tls'], cwd=data, env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
             try:
                 require(select.select([proc.stderr], [], [], 5)[0], 'adapter startup timeout')
                 port = proc.stderr.readline(32)
                 require(re.fullmatch(rb'port=\d+\n', port), 'missing private listener')
                 address = ('127.0.0.1', int(port[5:]))
-                received = exchange(master, peer, proc, ca, address, mode, token, marker, trace)
+                received = exchange(master, peer, proc, ca, address, mode, token, marker, trace, root)
                 require(proc.wait(timeout=5) == 0, 'receiving board failed')
             finally:
                 stop(proc)
             report = proc.stderr.read(16384)
             require(len(report) < 16384, 'unexpected diagnostic volume')
-            verify(mode, report, received)
+            if followup:
+                require(b'cursor=unchanged' in report and b'peer581=verified' in report and
+                        [r for r in report.splitlines() if r.startswith(b'followup601=')] ==
+                        [b'followup601=empty rejected', b'followup601=matched rejected zero-exports'],
+                        'missing followup evidence')
+            else:
+                verify(mode, report, received)
             for row in report.splitlines():
                 if row.startswith((b'idle583=', b'reader599=')):
                     print(row.decode('ascii'))
@@ -142,13 +154,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--reader', type=Path, required=True)
+    parser.add_argument('--followup', action='store_true', help='run the #601 rejecting trial')
     args = parser.parse_args()
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
     adapter = (target / 'adapter/member-news').resolve(strict=True)
     require(not args.target.is_symlink() and not target.stat().st_mode & 0o077
-            and (target / 'OWNED').read_bytes() == b'599\n'
+            and (target / 'OWNED').read_bytes() == (b'601\n' if args.followup else b'599\n')
             and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from check_invited_news import credentials
@@ -158,12 +171,14 @@ def main():
         (trust / 'boards').mkdir(mode=0o700)
         for side in ('owner', 'subscriber'):
             credentials(trust / 'boards', side)
-        for mode in ('wrong-name', 'invited-live-pending', DRAIN, STALL):
+        modes = (('invited-live-followup',) if args.followup else
+                 ('wrong-name', 'invited-live-pending', DRAIN, STALL))
+        for mode in modes:
             with tempfile.TemporaryDirectory(prefix='reader599-', dir=target) as tmp:
                 run_case(Path(tmp), adapter, reader, trust, ca, mode)
             require(not Path(tmp).exists(), 'profile remains')
     require(not trust.exists(), 'identities remain')
-    print('4 cases passed, boards and profiles removed, children reaped, listeners closed')
+    print(len(modes), 'cases passed, boards and profiles removed, children reaped, listeners closed')
 
 
 if __name__ == '__main__':

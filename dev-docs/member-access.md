@@ -18,7 +18,7 @@ device custody and independent membership requirements still apply. The
 ## What a member can do
 
 The original assessment used the source and recorded trials at `50b77dd`.
-The later slrn result below applies only to its read-only fixture.
+The later slrn results below apply to isolated fixtures.
 
 | Member task | Working path or recorded result | Gap for ordinary clients |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ The later slrn result below applies only to its read-only fixture.
 | Enter doors and play games | [Lua doors](../docs/lua-doors.md) accept plain or ANSI input. A separate [classic connector](../docs/classic-game-doors.md) has limited title-specific evidence. | Only enabled doors are available. A new title or host needs its own check. |
 | Browse and transfer local files | The [Files lobby and manual SFTP](../docs/file-areas.md) let members select an area and transfer with a scoped grant. | A TTY alone does not transfer the file. Keep the separate restricted SFTP service and current key, approval, area and operation checks. A link grants no access. |
 | Read a discussion | The [local room reader](../docs/room-reading.md) pages posts over SSH. The [staged reader](invited-news.md#controlled-session-only-reader) displayed a verified invited receipt. | An ordinary NNTP reader needs a member endpoint that exposes only authorized groups and articles. Fetching or prefetching must not silently advance the BBS read cursor. |
-| Post and reply | The [writing desk](../docs/writing-desk.md) supports local posts and replies. A [private handoff](invited-news.md#staged-reply-handoff) delivered one separately approved standalone reply. | NNTP submission, mapping of reply references and presentation of exact sharing consent remain unproved. A local post or reply grants no export permission. |
+| Post and reply | The [writing desk](../docs/writing-desk.md) supports local posts and replies. A [private handoff](invited-news.md#staged-reply-handoff) delivered one separately approved standalone reply. A [reader trial](verified-member-news.md#ordinary-reader-followup-to-an-invited-receipt) traced a synthetic submission to a rejecting fixture. | Safe mapping of reply references, local NNTP acceptance and presentation of exact sharing consent remain unproved. A local post or reply grants no export permission. |
 | Chat | [Local command chat](../docs/local-chat.md) runs over the TTY. [Private IRC trials](verified-irc.md) carried shared text between boards. | There is no member IRC wire server in the local chat implementation. Ordinary IRC login, channel selection, moderation and revocation need a member path. |
 | Send private messages | The optional [home-mail client](../docs/online-mail.md) exchanges encrypted text directly with a home. [Archive recovery](../docs/archive-mail.md) is a separate opt-in. | Verify an independent XMPP app in both directions. Live private chat, unread state, history and [encrypted attachments](../docs/private-mail.md) each need evidence. |
 
@@ -128,3 +128,8 @@ The [ordinary reader trial](verified-member-news.md#ordinary-reader-on-one-recei
 then used slrn through a verified client bridge. The receiving board handled
 login, discovery and article output over one connection. The local plaintext
 hop remains a trust boundary.
+The [followup trial](verified-member-news.md#ordinary-reader-followup-to-an-invited-receipt)
+observed slrn produce a reference and a quoted draft. The fixture rejected the
+submission. Two separate synthetic sessions used the same projected reference
+for different source identities, so that reference alone cannot safely select a
+source after loss or reinvitation.

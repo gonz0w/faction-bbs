@@ -715,3 +715,81 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 The driver checks child exit and listener closure, removes test identities
 and fresh profiles, and verifies board cleanup. Retain only sanitized results
 and source evidence under the issue's storage decision.
+
+## Ordinary reader followup to an invited receipt
+
+In [#601](https://github.com/gonz0w/faction-bbs/issues/601), the same staged
+slrn and S-Lang sources ran with a fresh profile on macOS ARM64. The receiving
+board authenticated the synthetic member and held a synthetic receipt delivered
+over the private board carrier. A verified client bridge carried the reader's
+commands over one TLS 1.3 member connection. The reader-to-bridge hop remained
+local plaintext. This was a disposable trial with a rejecting sink.
+
+After authentication, slrn sent `POST`. The fixture replied `340`, and slrn
+sent an empty terminator. The fixture rejected that probe with `441`. The reader
+then discovered the group and fetched the header and article. A controller
+selected the followup and confirmed the prompts. The original editor draft
+contained `Newsgroups: faction.local.r1`, a reply subject and a `References`
+header with the projected Message-ID. It also quoted both notices, the transfer
+marker and the first article line. The controlled editor retained the headers
+and replaced the quoted body with synthetic reply text before submission.
+
+The deliberate submission was a second `POST` followed by `340`, the bounded
+article and `441`. The terminal displayed the rejection and the controller
+selected Cancel. No repost arrived during the subsequent observation. The
+fixture discarded the submission, preserved local posts and the read cursor,
+and checked that the receiver's outgoing export count stayed at zero. The
+reader, board and test identities were removed or stopped, and the listeners
+were closed. The trial did not attempt delivery or establish a posting service.
+
+Zero exports alone would allow a pending grant. In the
+[endpoint model](../crates/faction-core/tests/article_session/endpoint.rs),
+each direction starts with no pending grant. Only `Endpoint::stage` sets one
+by calling `consent_article`. [Receipt setup](../tools/member_news/invited.rs)
+stages the original on the publisher only. The receiving board has no call
+to stage or consent on the submission path. It compares the bytes and discards
+them. This no-grant finding comes from source inspection.
+
+The [fixture](../tools/member_news/followup.rs) checks current approval, receipt
+visibility and the expected source while receiving the bounded submission.
+It accepts at most 48 commands, 512 bytes per line and 4096 submission bytes,
+with a 25-second command deadline. The live driver supplies zero to the
+[native clock](../crates/faction-core/tests/article_session/single_tls.rs),
+which still counts elapsed time. Separate offline tests exercise expiry, revoked access,
+hidden receipts, malformed input and the absence of reverse exports. They do
+not demonstrate a live expiry during submission.
+
+Two independent synthetic sessions projected the same
+`<receipt577@member.faction.invalid>` reference for different source identities.
+An ordinary `References` header alone therefore cannot safely identify a source
+after loss or reinvitation. Local acceptance needs a current, unambiguous binding
+to the receipt and member authority. Sharing needs the author's separate consent
+for the exact post, destination, operator access, lifetime and withdrawal limits.
+A reader may keep its own draft or already displayed text. This trial does not
+prove a safe untrusted local hop, independent NetBSD services or consented reply
+delivery.
+
+The initial live run failed during reader teardown. The next reached rejection
+but failed to recognize slrn's retry prompt. An offline reproduction with the
+staged S-Lang library exposed the terminal character-set reset in that prompt.
+The corrected check retained the rejection and menu assertions and completed
+the live trial. The [issue discussion](https://github.com/gonz0w/faction-bbs/issues/601)
+records both failures and the correction.
+
+### Repeat the followup trial
+
+Follow the [private build steps](#private-board-carrier-and-member-reader) with
+`issue601-OWNED`, marker `601` and `--followup` in place of `--peer-tls`.
+Run the offline checks there. With authorization for disposable staging and both
+private loopbacks, stage the [unmodified reader](member-newsreader.md#stage-the-reader)
+inside `$R/legacy` using that directory as the build root. Keep the outer `R`
+and run the following from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn" --followup
+```
+
+The driver verifies the rejection and teardown of its temporary identities,
+profiles, boards, children and listeners. Retain sanitized evidence and dispose
+of the marked build target according to the issue's storage decision.
