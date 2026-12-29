@@ -160,7 +160,10 @@ impl Receipt {
     }
 
     fn project(&mut self) -> Option<Article> {
-        self.project_at(0)
+        // A projection without a new clock sample uses the last checked
+        // instant. The live carrier also samples its own monotonic clock.
+        let now = self.reader.session.as_ref()?.last;
+        self.project_at(now)
     }
 
     fn project_at(&mut self, now: u64) -> Option<Article> {

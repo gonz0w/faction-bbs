@@ -74,3 +74,18 @@ class OutputTests(unittest.TestCase):
         for data, events in [(screen + marker, trace), (screen, trace + [('ARTICLE', 220)])]:
             with self.assertRaises(AssertionError):
                 reader.validate(DRAIN, data, events, reader.ORIGIN, marker)
+
+
+class MemberTlsStageTests(unittest.TestCase):
+    def test_incremental_tls_requires_distinct_marked_carrier(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / 'OWNED').write_bytes(b'587\n')
+            with self.assertRaises(AssertionError):
+                stage(root, live=True, member_tls=True)
+            (root / 'OWNED').write_bytes(b'593\n')
+            with self.assertRaises(AssertionError):
+                stage(root, member_tls=True)
+            source = stage(root, live=True, member_tls=True)
+            self.assertTrue((source / 'member_tls.rs').is_file())
+            self.assertIn('mod member_tls;', (source / 'tests.rs').read_text())

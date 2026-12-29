@@ -121,3 +121,6 @@ then exercised bounded writes and withheld an incomplete response after timeout.
 The [member TLS handoff assessment](verified-member-news.md#member-tls-handoff-assessment)
 found that the existing connector cannot check current authority during a
 delayed TLS write.
+The [receiving-board TLS trial](verified-member-news.md#incremental-tls-writes-on-the-receiving-board)
+stopped an incomplete response on expiry with a verified test client.
+It did not connect an ordinary reader to that writer.

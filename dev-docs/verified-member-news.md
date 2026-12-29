@@ -547,3 +547,101 @@ enforce the required check. A future design could place incremental TLS writes
 with the current member and receipt state, then stop pending writes when that
 authority is lost. Such a design needs its own review and tests. The current
 fixture does not establish a production member service or NetBSD operation.
+
+## Incremental TLS writes on the receiving board
+
+In [#593](https://github.com/gonz0w/faction-bbs/issues/593), a single staged
+Rust controller held the receiving board's member session, verified receipt
+and pending NNTP response together. This allowed the board to stop an
+unfinished response after loss of authority. The [trial](../tools/member_news/member_tls.rs)
+used a separate TLS 1.3 client that checked the test issuer and loopback IP.
+Login, group selection and article request were local fixture calls. Only
+the response crossed the member TLS connection. The paired boards used the
+existing mutual TLS carrier and separate identities.
+
+Before each attempt, including retries, the controller services both board
+deadlines, checks approval and compares a fresh projection with the entire
+pending response. It holds at most 32,768 response bytes in the pending
+buffer. After the four-byte status prefix each write offers at most 256
+bytes. On a retry the allocation, offset, length and contents stay fixed.
+The trial permits up to 2,048 attempts over 25 seconds, sleeping 20 ms
+between blocked attempts. Other TLS errors stop the trial. The board drops
+an unfinished stream without another TLS operation. See OpenSSL 3.6
+[write warnings](https://docs.openssl.org/3.6/man3/SSL_write/) and
+[retry rules](https://docs.openssl.org/3.6/man3/SSL_get_error/).
+
+### What crossed the connection
+
+On macOS ARM64 with Rust 1.96.0, openssl crate 0.10.81 and OpenSSL 3.6.3,
+the test injected WouldBlock **below** OpenSSL after the prefix. The TLS
+writes, retries, board heartbeat exchanges and client reads were real.
+The harness did not fill a kernel send buffer. It read the client after the
+writer closed and compared the exact bytes with the accepted prefix.
+
+| Condition | WANT_WRITE results | Successful TLS write bytes | Client bytes | Pending at stop |
+| --- | ---: | ---: | ---: | ---: |
+| Release after 16 seconds with healthy peers | 693 | 619 | 619 | 0 |
+| Withhold board reads and keep the write blocked | 643 | 4 | 4 | 615 |
+
+In the healthy case each board renewed its deadline three times and the
+client observed a clean TLS close. In the silent case both boards discarded
+the session at 15,009 ms on their respective clocks. The client saw only
+`220 ` and transport truncation. The 615 bytes include the unfinished write.
+A retry result alone cannot establish how much a peer received. No caller
+can recall bytes already released. Both cases preserved two local posts
+and the member's unread cursor at 1.
+
+The first live run stopped on the aborted client's unexpected SYSCALL
+result with no error cause. The corrected check also requires raw TCP EOF
+for that case. A timeout or a truncated healthy response fails. An earlier
+offline retry exposed a backward test clock. The projection now uses the
+last checked instant when no new sample is supplied. Offline cases cover
+member revocation, hiding the receipt, changed response bytes, expiry and
+stable retry arguments.
+
+The 84 offline Rust cases, 46 Python checks and 14 carrier cases passed.
+The 30 existing slrn cases passed separately on the earlier adapter build
+with the original projection clock and Python connector. Those controls
+do not establish slrn compatibility with the new writer. An integrated
+reader must still authenticate, submit commands and handle truncation on
+this same connection. Independent service operation, a consented reply and
+the two-board NetBSD rehearsal remain unproved.
+
+### Repeat the bounded trial
+
+Use the [private build instructions](#private-board-carrier-and-member-reader)
+with a new `issue593-OWNED` target, marker `593` and `--member-tls` in place
+of `--peer-tls`. Run the offline checks there. Only after fresh loopback
+authorization, run the carrier checks there and the following from the
+repository root. The driver removes the identities and verifies that the
+board directories disappeared. The separate slrn control uses the
+[#587 instructions](#heartbeats-during-stalled-member-output) and its own
+marked target and reader staging approval.
+
+```sh
+python3 -B - <<'PY'
+import os, sys, subprocess, tempfile
+from pathlib import Path
+sys.path[:0] = ['tools', 'tools/member_news']
+from check_invited_news import credentials
+from news_tls import certificate_set
+
+target = Path(os.environ['CARGO_TARGET_DIR']).parent
+assert (target / 'OWNED').read_bytes() == b'593\n'
+with tempfile.TemporaryDirectory(dir=target, prefix='member593-') as tmp:
+    root = Path(tmp)
+    for name in ('member', 'boards', 'data'):
+        (root / name).mkdir(mode=0o700)
+    certificate_set(root / 'member')
+    for side in ('owner', 'subscriber'):
+        credentials(root / 'boards', side)
+    env = dict(os.environ, MEMBER_TLS_FIXTURES=str(root / 'member'),
+               PAIRED_PULL_FIXTURES=str(root / 'boards'),
+               MEMBER_NEWS_TEST_ROOT=str(root / 'data'), TMPDIR=str(root / 'data'))
+    subprocess.run([target / 'adapter/member-news', '--ignored', '--nocapture',
+                    '--test-threads=1', 'verified_member_delivery_and_expiry'],
+                   env=env, check=True, timeout=70)
+    assert not list((root / 'data').iterdir())
+assert not root.exists()
+PY
+```
