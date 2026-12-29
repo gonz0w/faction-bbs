@@ -91,3 +91,9 @@ class LocalFollowupTests(unittest.TestCase):
         self.assertTrue(posting_complete(status))
         self.assertFalse(posting_complete(status.replace(b'40;8H', b'40;9H')))
         self.assertFalse(posting_complete(b'\x1b[40;8H...done.'))
+        prompt = (b'Post the message? Yes, No, Edit, poStpone'
+                  b'\x1b[40;5Hing ...\x1b[K\x1b[40;8H...done.')
+        self.assertTrue(posting_complete(prompt))
+        self.assertFalse(posting_complete(prompt.replace(b'40;5H', b'40;4H')))
+        self.assertFalse(posting_complete(prompt.replace(b'Post the message?', b'No')))
+        self.assertFalse(posting_complete(prompt.replace(b'40;8H', b'40;9H')))

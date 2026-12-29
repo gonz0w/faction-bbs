@@ -144,12 +144,29 @@ def submit(root, master, peer, tls, marker, trace, receive, reference=REFERENCE,
 
 
 def posting_complete(screen):
-    # On our 40-row PTY S-Lang can leave "Posting" in place and overwrite
-    # the final four cells of "Posting ..." starting at column eight.
-    if b'Posting ...\x1b[40;8H...done.' in screen:
-        return True
-    plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', screen.replace(b'\x1b(B', b''))
-    return b'Posting...done.' in plain
+    # Reconstruct the 40x160 xterm status row. S-Lang can retain "Post"
+    # from the question, write "ing ..." at column 5, then "...done." at 8.
+    row = bytearray(b' ' * 160)
+    column = 0
+    for part in re.split(rb'(\x1b\[[0-9;?]*[a-zA-Z]|\x1b\(B|\r|\n)', screen):
+        if part == b'\r':
+            column = 0
+        elif part == b'\n':
+            row[:] = b' ' * 160
+            column = 0
+        elif part == b'\x1b[K' and column is not None:
+            row[column:] = b' ' * (160 - column)
+        elif part.startswith(b'\x1b'):
+            if part.endswith((b'H', b'f')):
+                pos = re.fullmatch(rb'\x1b\[40;([0-9]{1,3})[Hf]', part)
+                column = int(pos[1]) - 1 if pos and 1 <= int(pos[1]) <= 160 else None
+        elif column is not None:
+            data = part[:160 - column]
+            row[column:column + len(data)] = data
+            column += len(data)
+            if row.rstrip() == b'Posting...done.':
+                return True
+    return False
 
 
 def cancellation_ready(screen):
