@@ -8,9 +8,11 @@ import subprocess
 from reader import require
 
 
-def stage(root, live=False, idle=False, member_input=False, member_output=False):
+def stage(root, live=False, idle=False, member_input=False, member_output=False, member_tls=False):
+    require(not member_tls or (live and not (idle or member_input or member_output)),
+            "member TLS requires a dedicated native trial")
     require(not (idle or member_input or member_output) or live, "idle requires the native carrier")
-    marker = b'587\n' if member_output else b'585\n' if member_input else b'583\n' if idle else b'581\n' if live else b'579\n'
+    marker = b'593\n' if member_tls else b'587\n' if member_output else b'585\n' if member_input else b'583\n' if idle else b'581\n' if live else b'579\n'
     require(root.resolve() == root and not root.stat().st_mode & 0o077
             and (root / 'OWNED').is_file() and (root / 'OWNED').read_bytes() == marker,
             'matching private target required')
@@ -23,6 +25,10 @@ def stage(root, live=False, idle=False, member_input=False, member_output=False)
         shutil.copyfile(path, src / path.name)
     for name in ('adapter.rs', 'tests.rs', 'invited.rs'):
         shutil.copyfile(here / name, src / name)
+    if member_tls:
+        shutil.copyfile(here / 'member_tls.rs', src / 'member_tls.rs')
+        with (src / 'tests.rs').open('a') as out:
+            out.write('\n#[path = "member_tls.rs"]\nmod member_tls;\n')
     if live:
         shutil.copyfile(here / 'link.rs', src / 'link.rs')
         with (src / 'single.rs').open('a') as out:
@@ -58,11 +64,12 @@ def main():
     parser.add_argument('--idle', action='store_true', help='build the #583 native idle trial')
     parser.add_argument('--member-input', action='store_true', help='build the #585 timed input trial')
     parser.add_argument('--member-output', action='store_true', help='build the #587 stalled output trial')
+    parser.add_argument('--member-tls', action='store_true', help='build the #593 native member TLS trial')
     args = parser.parse_args()
-    live = args.peer_tls or args.idle or args.member_input or args.member_output
+    live = args.member_tls or args.peer_tls or args.idle or args.member_input or args.member_output
     os.umask(0o077)
     root = args.target.absolute()
-    src = stage(root, live, args.idle, args.member_input, args.member_output)
+    src = stage(root, live, args.idle, args.member_input, args.member_output, args.member_tls)
     output = root / 'rust/release'
     command = ['rustc', '+1.96.0', '--edition=2024', '--test', '--cfg', 'invited',
                '-D', 'warnings', '-O', str(src / 'lib.rs'), '-L', 'dependency=' + str(output / 'deps')]
