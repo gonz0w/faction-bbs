@@ -121,7 +121,10 @@ struct Fixture {
     source: Source,
     token: String,
     mode: Mode,
+    #[cfg(not(bound_reader))]
     author: Option<Session>,
+    #[cfg(bound_reader)]
+    author: Option<std::rc::Rc<Session>>,
     username: Option<String>,
     selected: bool,
     post: i64,
@@ -293,7 +296,10 @@ impl Fixture {
             if kind.eq_ignore_ascii_case("PASS") {
                 let matches = self.username.as_deref() == Some(MEMBER) && value == self.token;
                 if matches {
-                    self.author = self.source.board().authenticate(MEMBER, value).ok();
+                    let session = self.source.board().authenticate(MEMBER, value).ok();
+                    #[cfg(bound_reader)]
+                    let session = session.map(std::rc::Rc::new);
+                    self.author = session;
                 }
                 if !matches || !self.approved() {
                     self.author = None;

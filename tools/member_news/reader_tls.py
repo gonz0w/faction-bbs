@@ -18,6 +18,18 @@ from reader import DRAIN, STALL, interact, require, stop
 from verified_reader import check_denial, check_schedule, session
 
 
+def observed_alias(data, expected=None):
+    rows = data.split(b'\r\n')
+    status = re.fullmatch(rb'(220|221) 1 (<[0-9a-f]{32}@member\.faction\.invalid>)', rows[0])
+    require(status is not None, 'missing opaque article status')
+    alias = status[2]
+    headers = rows[1:rows.index(b'') if b'' in rows else rows.index(b'.')]
+    require([line for line in headers if line.lower().startswith(b'message-id:')] ==
+            [b'Message-ID: ' + alias] and (expected is None or alias == expected),
+            'article reference changed')
+    return alias
+
+
 def receive(stream, expired=False):
     """Buffer one bounded reply on the device. Never forward a partial article."""
     data = bytearray()
@@ -70,8 +82,10 @@ def verify(mode, report, received):
     check_schedule(mode == STALL, rows)
 
 
-def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root):
+def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
+             bound_case=None, previous=None):
     sizes = []
+    aliases = []
     context = client_context(ca)
     with socket.create_connection(address, timeout=4) as raw:
         try:
@@ -85,6 +99,8 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root):
                 data = receive(secure, article and mode == STALL)
                 if article:
                     require(data is None or data.startswith(b'220 '), 'article refused')
+                if bound_case is not None and data is not None and data[:3] in (b'220', b'221'):
+                    aliases.append(observed_alias(data, aliases[0] if aliases else None))
                 return data
 
             with secure.makefile('wb') as commands:
@@ -92,12 +108,19 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root):
                          commands=commands, native=reply, sizes=sizes)
             if mode == 'invited-live-followup':
                 from followup import submit
-                submit(root, master, peer, secure, marker, trace, receive)
+                if bound_case is None:
+                    submit(root, master, peer, secure, marker, trace, receive)
+                else:
+                    require(len(aliases) == 2, 'expected HEAD and ARTICLE reference')
+                    require(previous is None or aliases[0] != previous, 'session reference reused')
+                    submit(root, master, peer, secure, marker, trace, receive,
+                           reference=aliases[0],
+                           submitted_reference=previous if bound_case == 'stale' else aliases[0])
             if mode != STALL:
                 secure.settimeout(3)
                 require(secure.recv(1) == b'', 'unexpected trailing response')
     if mode == 'invited-live-followup':
-        return None
+        return aliases[0] if bound_case is not None else None
     if mode == 'invited-live-pending':
         require(not sizes and trace[-1] == ('AUTHINFO PASS', 481), 'missing pending denial')
         return 0
@@ -106,16 +129,22 @@ def exchange(master, peer, proc, ca, address, mode, token, marker, trace, root):
     return sizes[0]
 
 
-def run_case(root, adapter, reader, trust, ca, mode):
+def run_case(root, adapter, reader, trust, ca, mode, bound_case=None, previous=None):
     trace = []
+    result = []
     marker = b'Transfer581-' + secrets.token_hex(8).encode()
     data = root / 'boards'
     data.mkdir(mode=0o700)
 
     def native(master, peer, token):
+        if bound_case == 'stale':
+            from followup import stale_reference
+            stale_reference(root, previous)
         env = dict(MEMBER_TLS_FIXTURES=str(trust), PAIRED_PULL_FIXTURES=str(trust / 'boards'),
                    MEMBER_NEWS_TEST_ROOT=str(data), TMPDIR=str(data), READER_CASE=mode,
                    MEMBER_NEWS_TOKEN=token, TRANSFER_MARKER=marker.decode())
+        if bound_case is not None:
+            env['BOUND_CASE'] = bound_case
         followup = mode == 'invited-live-followup'
         with subprocess.Popen([adapter, '--ignored', '--nocapture', '--test-threads=1',
                                'serve_followup' if followup else 'serve_reader_tls'], cwd=data, env=env,
@@ -125,16 +154,22 @@ def run_case(root, adapter, reader, trust, ca, mode):
                 port = proc.stderr.readline(32)
                 require(re.fullmatch(rb'port=\d+\n', port), 'missing private listener')
                 address = ('127.0.0.1', int(port[5:]))
-                received = exchange(master, peer, proc, ca, address, mode, token, marker, trace, root)
+                received = exchange(master, peer, proc, ca, address, mode, token, marker, trace, root,
+                                    bound_case, previous)
+                result.append(received)
                 require(proc.wait(timeout=5) == 0, 'receiving board failed')
             finally:
                 stop(proc)
             report = proc.stderr.read(16384)
             require(len(report) < 16384, 'unexpected diagnostic volume')
             if followup:
+                proof = ([b'followup601=empty rejected', b'followup601=matched rejected zero-exports']
+                         if bound_case is None else
+                         [b'followup601=empty rejected',
+                          b'followup605=' + bound_case.encode() + b' rejected zero-exports'])
                 require(b'cursor=unchanged' in report and b'peer581=verified' in report and
-                        [r for r in report.splitlines() if r.startswith(b'followup601=')] ==
-                        [b'followup601=empty rejected', b'followup601=matched rejected zero-exports'],
+                        [r for r in report.splitlines() if r.startswith((b'followup601=', b'followup605='))] ==
+                        proof,
                         'missing followup evidence')
             else:
                 verify(mode, report, received)
@@ -147,21 +182,24 @@ def run_case(root, adapter, reader, trust, ca, mode):
         require(not list(data.iterdir()), 'board data remains')
 
     session(root, reader, adapter, mode, trace, ca, {}, True, native=native)
-    print(mode, trace, flush=True)
+    print(bound_case or mode, trace, flush=True)
+    return result[0]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--reader', type=Path, required=True)
-    parser.add_argument('--followup', action='store_true', help='run the #601 rejecting trial')
+    trial = parser.add_mutually_exclusive_group()
+    trial.add_argument('--followup', action='store_true', help='run the #601 rejecting trial')
+    trial.add_argument('--bound-reader', action='store_true', help='run the #605 bound reference trial')
     args = parser.parse_args()
     os.umask(0o077)
     target = args.target.resolve(strict=True)
     reader = args.reader.resolve(strict=True)
     adapter = (target / 'adapter/member-news').resolve(strict=True)
     require(not args.target.is_symlink() and not target.stat().st_mode & 0o077
-            and (target / 'OWNED').read_bytes() == (b'601\n' if args.followup else b'599\n')
+            and (target / 'OWNED').read_bytes() == (b'605\n' if args.bound_reader else b'601\n' if args.followup else b'599\n')
             and reader.is_relative_to(target) and adapter.is_relative_to(target), 'private target required')
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from check_invited_news import credentials
@@ -171,11 +209,21 @@ def main():
         (trust / 'boards').mkdir(mode=0o700)
         for side in ('owner', 'subscriber'):
             credentials(trust / 'boards', side)
-        modes = (('invited-live-followup',) if args.followup else
+        modes = (('current', 'stale', 'revoked') if args.bound_reader else
+                 ('invited-live-followup',) if args.followup else
                  ('wrong-name', 'invited-live-pending', DRAIN, STALL))
-        for mode in modes:
+        previous = None
+        observed = set()
+        for case in modes:
+            mode = 'invited-live-followup' if args.bound_reader else case
             with tempfile.TemporaryDirectory(prefix='reader599-', dir=target) as tmp:
-                run_case(Path(tmp), adapter, reader, trust, ca, mode)
+                alias = run_case(Path(tmp), adapter, reader, trust, ca, mode,
+                                 case if args.bound_reader else None, previous)
+                if args.bound_reader:
+                    require(alias not in observed, 'session reference reused')
+                    observed.add(alias)
+                    if previous is None:
+                        previous = alias
             require(not Path(tmp).exists(), 'profile remains')
     require(not trust.exists(), 'identities remain')
     print(len(modes), 'cases passed, boards and profiles removed, children reaped, listeners closed')

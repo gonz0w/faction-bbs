@@ -88,6 +88,10 @@ fn inspect(bytes: &[u8]) -> Option<Kind> {
     if bytes == b".\r\n" {
         return Some(Kind::Probe);
     }
+    (submitted(bytes)? == "<receipt577@member.faction.invalid>").then_some(Kind::Reply)
+}
+
+fn submitted(bytes: &[u8]) -> Option<&str> {
     if bytes.len() > 4096 {
         return None;
     }
@@ -114,10 +118,7 @@ fn inspect(bytes: &[u8]) -> Option<Kind> {
             return None;
         }
     }
-    (group == Some(GROUP)
-        && reference == Some("<receipt577@member.faction.invalid>")
-        && subject == Some("Re: Invited577Subject"))
-    .then_some(Kind::Reply)
+    (group == Some(GROUP) && subject == Some("Re: Invited577Subject")).then_some(reference?)
 }
 
 fn source_id(f: &Fixture) -> &str {
@@ -138,8 +139,16 @@ fn service(f: &mut Fixture, now: u64) -> bool {
 fn current(f: &mut Fixture, now: u64) -> bool {
     service(f, now)
         && f.approved()
-        && f.project()
-            .is_ok_and(|a| a.headers().message_id == "<receipt577@member.faction.invalid>")
+        && f.project().is_ok_and(|a| {
+            let id = &a.headers().message_id;
+            #[cfg(bound_reader)]
+            if let Source::Invited(r) = &f.source
+                && let Some(alias) = r.reader_alias()
+            {
+                return id == alias;
+            }
+            id == "<receipt577@member.faction.invalid>"
+        })
 }
 
 fn read_line(tls: &mut SslStream<Gate>, f: &mut Fixture, until: Instant) -> Result<Vec<u8>> {
@@ -180,6 +189,8 @@ fn observe() -> Result<()> {
         std::env::var("MEMBER_NEWS_TOKEN")?,
         Some(&std::env::var("TRANSFER_MARKER")?),
     )?;
+    #[cfg(bound_reader)]
+    let case = std::env::var("BOUND_CASE")?;
     let original = source_id(&f).to_owned();
     let until = Instant::now() + Duration::from_secs(25);
     send(&mut tls, b"201 private followup trial\r\n")?;
@@ -204,6 +215,28 @@ fn observe() -> Result<()> {
                         break;
                     }
                 }
+                #[cfg(bound_reader)]
+                if sent {
+                    let reference = submitted(&data).ok_or("invalid reply")?;
+                    if source_id(&f) != original || !f.approved() {
+                        return Err("source or member changed".into());
+                    }
+                    if case == "revoked" {
+                        f.source.status(Status::Revoked)?;
+                    }
+                    let matched = resolve(&mut f, reference);
+                    if !matches!(case.as_str(), "current" | "stale" | "revoked")
+                        || matched != (case == "current")
+                    {
+                        return Err("unexpected reference resolution".into());
+                    }
+                    data.fill(0);
+                    send(&mut tls, b"441 rejected by private trial\r\n")?;
+                    tls.shutdown()?;
+                    drop(tls);
+                    eprintln!("followup605={case} rejected zero-exports");
+                    return f.finish();
+                }
                 let expected = if sent { Kind::Reply } else { Kind::Probe };
                 if inspect(&data) != Some(expected)
                     || !current(&mut f, 0)
@@ -220,6 +253,8 @@ fn observe() -> Result<()> {
                     return f.finish();
                 }
                 eprintln!("followup601=empty rejected");
+                #[cfg(bound_reader)]
+                bind(&mut f)?;
                 probed = true;
             }
             Response::Control(reply) => {
@@ -255,4 +290,63 @@ fn observe() -> Result<()> {
         }
     }
     Err("command bound".into())
+}
+
+#[cfg(bound_reader)]
+#[test]
+fn one_display_survives_retrieval_but_not_relogin_or_revocation() {
+    for case in ["current", "stale", "revoked", "relogin"] {
+        let owned = Owned::new();
+        let mut f = owned.fixture(Mode::Invited(Access::Visible));
+        ready(&mut f);
+        bind(&mut f).unwrap();
+        let head = f.command("HEAD 1").unwrap().text;
+        let alias = head.lines().next().unwrap().strip_prefix("221 1 ").unwrap();
+        assert_ne!(alias, "<receipt577@member.faction.invalid>");
+        let article = f.command("ARTICLE 1").unwrap().text;
+        assert!(article.starts_with(&format!("220 1 {alias}\r\n")));
+        for text in [&head, &article] {
+            assert!(text.contains(&format!("\r\nMessage-ID: {alias}\r\n")));
+        }
+        let reference = if case == "stale" {
+            "<0123456789abcdef0123456789abcdef@member.faction.invalid>"
+        } else {
+            alias
+        };
+        let data = std::str::from_utf8(SAMPLE)
+            .unwrap()
+            .replace("<receipt577@member.faction.invalid>", reference);
+        assert_eq!(submitted(data.as_bytes()), Some(reference));
+        assert_eq!(
+            submitted(format!("References: {alias}\r\n{data}").as_bytes()),
+            None
+        );
+        if case == "relogin" {
+            login(&mut f);
+        } else if case == "revoked" {
+            f.source.status(Status::Revoked).unwrap();
+        }
+        assert_eq!(resolve(&mut f, reference), case == "current");
+        assert!(!resolve(&mut f, alias));
+        f.finish().unwrap();
+    }
+}
+
+#[cfg(bound_reader)]
+fn bind(f: &mut Fixture) -> Result<()> {
+    let Source::Invited(r) = &mut f.source else {
+        return Err("missing receipt".into());
+    };
+    r.bind_reader(f.author.as_ref().ok_or("missing member")?)
+        .ok_or_else(|| "display refused".into())
+}
+
+#[cfg(bound_reader)]
+fn resolve(f: &mut Fixture, reference: &str) -> bool {
+    let Source::Invited(r) = &mut f.source else {
+        return false;
+    };
+    f.author
+        .as_ref()
+        .is_some_and(|member| r.resolve_reader(member, reference))
 }

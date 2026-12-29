@@ -227,3 +227,64 @@ fn same_login_must_not_retarget_an_outstanding_draft() {
     assert!(pending.resolve(&member, GROUP, &[stale], 1).is_none());
     unchanged(&r);
 }
+
+// Keep the mapping with its receipt between commands. A weak handle cannot
+// prolong a login or turn a new login into the one that saw the article.
+#[cfg(bound_reader)]
+pub(super) struct Display {
+    member: std::rc::Weak<Member>,
+    alias: String,
+    generation: Generation,
+    source_id: String,
+}
+
+#[cfg(bound_reader)]
+impl Display {
+    pub(super) fn alias_for(&self, receipt: &Receipt, member: &Member) -> Option<String> {
+        (std::ptr::eq(self.member.upgrade()?.as_ref(), member)
+            && self.generation == receipt.generation
+            && self.source_id == receipt.id)
+            .then(|| self.alias.clone())
+    }
+}
+
+#[cfg(bound_reader)]
+impl Receipt {
+    pub(crate) fn reader_alias(&self) -> Option<&str> {
+        self.display.as_ref().map(|d| d.alias.as_str())
+    }
+
+    pub(crate) fn bind_reader(&mut self, member: &std::rc::Rc<Member>) -> Option<()> {
+        if self.display.is_some() {
+            return None;
+        }
+        let (_, pending) = display(self, member, 0)?;
+        pending.receipt.display = Some(Display {
+            member: std::rc::Rc::downgrade(member),
+            alias: pending.alias,
+            generation: pending.generation,
+            source_id: pending.source_id,
+        });
+        Some(())
+    }
+
+    pub(crate) fn resolve_reader(&mut self, member: &Member, reference: &str) -> bool {
+        let Some(saved) = self.display.take() else {
+            return false;
+        };
+        let Some(original) = saved.member.upgrade() else {
+            return false;
+        };
+        unchanged(self);
+        let pending = Pending {
+            receipt: self,
+            member: &original,
+            alias: saved.alias,
+            generation: saved.generation,
+            source_id: saved.source_id,
+        };
+        let matched = pending.resolve(member, GROUP, &[reference], 0).is_some();
+        unchanged(self);
+        matched
+    }
+}

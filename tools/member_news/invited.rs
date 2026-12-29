@@ -51,6 +51,8 @@ impl ReceiptEndpoint {
 }
 
 pub(crate) struct Receipt {
+    #[cfg(bound_reader)]
+    display: Option<binding::Display>,
     reader: ReceiptEndpoint,
     publisher: ReceiptEndpoint,
     generation: Generation,
@@ -120,6 +122,8 @@ impl Receipt {
         let generation = active.publisher.generation().clone();
         let id = active.receipts[0].0.clone();
         Self {
+            #[cfg(bound_reader)]
+            display: None,
             reader,
             publisher,
             generation,
@@ -150,6 +154,14 @@ impl Receipt {
 
     pub(crate) fn article_for(&mut self, member: &faction_core::Session) -> Option<Article> {
         self.receiver().posts(member, 1, 0).ok()?;
+        #[cfg(bound_reader)]
+        if let Some(display) = &self.display {
+            let alias = display.alias_for(self, member)?;
+            let source = self.project()?;
+            let mut headers = source.headers().clone();
+            headers.message_id = alias;
+            return Article::new(headers, source.body().into()).ok();
+        }
         self.project()
     }
 
