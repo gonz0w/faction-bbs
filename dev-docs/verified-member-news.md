@@ -886,3 +886,46 @@ python3 -B tools/member_news/reader_tls.py --target "$R" \
 
 The driver checks all three cases and teardown. Retain sanitized evidence and
 dispose of the marked build target according to the issue's storage decision.
+
+
+## Saving a bound followup locally
+
+[#607](https://github.com/gonz0w/faction-bbs/issues/607) tests a separate
+[local acceptance fixture](../tools/member_news/local_followup.rs) for one
+synthetic invited receipt. Offline tests resolve the current reference and save
+one standalone post through the receiving board API as the authenticated member.
+They check its room, subject and unquoted body, a new local identity, no remote
+parent or references, and an unchanged read cursor. The earlier local posts
+remain intact. The receiving endpoint has no pending sharing grant or outgoing
+export for the reply.
+
+The offline fixture rejects an empty probe, malformed or ambiguous input, a
+stale reference, replay, revoked access, a hidden or expired receipt and a new
+login without an additional write. The binding and rejecting-reader controls
+also passed. These observations do not establish that an actual reader can
+complete this local acceptance path. Native board controls and the slrn PTY
+trial require fresh authorization and have not been run for this result.
+
+The fixture's dedicated live path is designed to return `240` only after the
+local save. It does not provide a production member endpoint, general news
+posting, remote threading or sharing. A separate choice and consent for the
+exact reply and destination remain necessary before export.
+
+### Repeat the local followup checks
+
+Follow the [private build steps](#private-board-carrier-and-member-reader) with
+`issue607-OWNED`, marker `607` and `--local-followup` in place of `--peer-tls`.
+Run the offline checks there. The native board controls and the following slrn
+trial require fresh authorization for disposable staging and private loopbacks.
+Stage the [unmodified reader](member-newsreader.md#stage-the-reader) inside
+`$R/legacy` using that directory as the build root. Keep the outer `R` and run
+this command from the repository root.
+
+```sh
+python3 -B tools/member_news/reader_tls.py --target "$R" \
+  --reader "$R/legacy/slrn-1.0.3/src/objs/slrn" --local-followup
+```
+
+Retain sanitized evidence and dispose of the marked target according to the
+issue's storage decision. A later live run needs its own result and teardown
+record.
